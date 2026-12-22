@@ -75,6 +75,10 @@ export async function uploadImageToCloudinary(params: {
     height: number;
   };
 
+  if (!data.secure_url || !data.secure_url.startsWith('https://')) {
+    throw new Error('Respons Cloudinary tidak mengembalikan URL HTTPS yang valid.');
+  }
+
   return {
     secureUrl: data.secure_url,
     publicId: data.public_id,

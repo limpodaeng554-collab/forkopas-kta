@@ -41,24 +41,22 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  const errMsg = error instanceof Error ? error.message : String(error);
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
-    },
+    error: errMsg,
+    authInfo: import.meta.env.PROD
+      ? {}
+      : {
+          isAnonymous: auth.currentUser?.isAnonymous,
+        },
     operationType,
-    path,
+    path: import.meta.env.PROD ? null : path,
   };
-  console.error('Firestore Error:', JSON.stringify(errInfo));
+  if (import.meta.env.PROD) {
+    console.error('Firestore Error:', operationType);
+  } else {
+    console.error('Firestore Error:', JSON.stringify(errInfo));
+  }
   throw new Error(JSON.stringify(errInfo));
 }
 

@@ -2,13 +2,11 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   User,
   onAuthStateChanged,
-  sendPasswordResetEmail,
-  signInWithEmailAndPassword,
   signInWithPopup,
   signOut as firebaseSignOut,
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { auth, db, googleProvider, testFirestoreConnection } from '../lib/firebase';
+import { auth, db, googleProvider } from '../lib/firebase';
 import { BOOTSTRAP_ADMIN_EMAIL } from '../lib/defaults';
 import { logAuditEvent } from '../services/firestoreService';
 
@@ -18,9 +16,7 @@ interface AuthContextValue {
   isAuthorizedAdmin: boolean;
   authError: string | null;
   clearAuthError: () => void;
-  loginWithEmail: (email: string, password: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
-  sendResetPassword: (email: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -31,91 +27,73 @@ interface AdminCheckResult {
   reason?: string;
 }
 
+const GENERIC_DENIED_MESSAGE =
+  'Akses ditolak. Hanya akun Google Admin Pusat yang terotorisasi yang dapat mengakses sistem ini.';
+
 async function checkAdminAuthorization(user: User): Promise<AdminCheckResult> {
+  // Verify sign-in provider claim strictly matches Google Sign-In
+  let signInProvider: string | null = null;
+  try {
+    const tokenResult = await user.getIdTokenResult();
+    signInProvider = tokenResult.signInProvider || null;
+  } catch {
+    return {
+      allowed: false,
+      reason: 'Gagal memverifikasi sesi autentikasi. Silakan coba masuk kembali.',
+    };
+  }
+
+  if (signInProvider !== 'google.com') {
+    return {
+      allowed: false,
+      reason: 'Metode masuk tidak diizinkan. Gunakan Google Sign-In Admin Pusat.',
+    };
+  }
+
   const email = (user.email || '').trim().toLowerCase();
   if (email !== BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
     return {
       allowed: false,
-      reason: 'Hanya akun Admin Pusat cepotlebay41@gmail.com yang diizinkan mengakses sistem ini.',
+      reason: GENERIC_DENIED_MESSAGE,
     };
   }
+
   if (!user.emailVerified) {
     return {
       allowed: false,
-      reason: 'Email cepotlebay41@gmail.com belum terverifikasi. Verifikasi email terlebih dahulu di Firebase Authentication.',
+      reason: 'Email akun Google belum terverifikasi. Verifikasi email Anda terlebih dahulu.',
     };
   }
+
   try {
     const adminSnap = await getDoc(doc(db, 'admins', user.uid));
     if (!adminSnap.exists()) {
       return {
         allowed: false,
-        reason: `UID akun (${user.uid}) belum didaftarkan di koleksi Firestore /admins/${user.uid}. Hubungi pemilik proyek Firebase untuk mengotorisasi UID ini.`,
+        reason: GENERIC_DENIED_MESSAGE,
       };
     }
+
     const data = adminSnap.data() as Record<string, unknown>;
-    const mismatches: string[] = [];
-
-    if (data.active !== true) {
-      if (data.active === undefined) {
-        mismatches.push('active (field tidak ditemukan)');
-      } else if (typeof data.active !== 'boolean') {
-        mismatches.push('active (tipe bukan boolean)');
-      } else {
-        mismatches.push('active (bernilai false)');
-      }
-    }
-
-    if (data.role !== 'super_admin') {
-      if (data.role === undefined) {
-        mismatches.push('role (field tidak ditemukan)');
-      } else if (typeof data.role !== 'string') {
-        mismatches.push('role (tipe bukan string)');
-      } else if (data.role.trim() === 'super_admin') {
-        mismatches.push('role (mengandung spasi di awal/akhir)');
-      } else if (data.role.trim().toLowerCase() === 'super_admin') {
-        mismatches.push('role (huruf besar/kecil tidak sesuai)');
-      } else {
-        mismatches.push('role (nilai tidak sesuai)');
-      }
-    }
-
-    if (data.uid !== user.uid) {
-      if (data.uid === undefined) {
-        mismatches.push('uid (field tidak ditemukan)');
-      } else if (typeof data.uid !== 'string') {
-        mismatches.push('uid (tipe bukan string)');
-      } else if (data.uid.trim() === user.uid) {
-        mismatches.push('uid (mengandung spasi di awal/akhir)');
-      } else {
-        mismatches.push('uid (nilai tidak cocok dengan UID login)');
-      }
-    }
-
-    const emailMatches =
+    const validActive = data.active === true;
+    const validRole = data.role === 'super_admin';
+    const validUid = data.uid === user.uid;
+    const validEmail =
       typeof data.email === 'string' &&
       data.email.trim().toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
-    if (!emailMatches) {
-      if (data.email === undefined) {
-        mismatches.push('email (field tidak ditemukan)');
-      } else if (typeof data.email !== 'string') {
-        mismatches.push('email (tipe bukan string)');
-      } else {
-        mismatches.push('email (nilai tidak cocok dengan email Admin Pusat)');
-      }
-    }
 
-    if (mismatches.length === 0) {
+    if (validActive && validRole && validUid && validEmail) {
       return { allowed: true };
     }
+
     return {
       allowed: false,
-      reason: `Dokumen otorisasi /admins/${user.uid} tidak sesuai pada field: ${mismatches.join('; ')}.`,
+      reason: 'Otorisasi akun Admin Pusat tidak aktif atau tidak sesuai. Akses ditolak.',
     };
   } catch {
     return {
       allowed: false,
-      reason: `Gagal memverifikasi otorisasi UID (${user.uid}) di Firestore. Pastikan rules terbaru aktif dan dokumen /admins/${user.uid} sudah dibuat.`,
+      reason: 'Gagal memverifikasi otorisasi akun. Akses ditolak.',
     };
   }
 }
@@ -127,7 +105,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
-    void testFirestoreConnection();
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
       if (!nextUser) {
         setUser(null);
@@ -138,10 +115,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       const check = await checkAdminAuthorization(nextUser);
       if (!check.allowed) {
-        setAuthError(
-          check.reason ||
-            'Akun ini tidak terdaftar sebagai Admin Pusat FORKOPAS. Akses ditolak.'
-        );
+        setAuthError(check.reason || GENERIC_DENIED_MESSAGE);
         setIsAuthorizedAdmin(false);
         setUser(null);
         setAuthReady(true);
@@ -158,49 +132,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => unsubscribe();
   }, []);
 
-  const loginWithEmail = async (email: string, password: string) => {
-    setAuthError(null);
-    const cleanEmail = email.trim();
-    if (!cleanEmail || !password) {
-      throw new Error('Email dan password wajib diisi.');
-    }
-    try {
-      const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
-      const check = await checkAdminAuthorization(cred.user);
-      if (!check.allowed) {
-        await firebaseSignOut(auth);
-        throw new Error(
-          check.reason ||
-            'Akun ini belum diotorisasi sebagai Admin Pusat di database /admins/{uid}.'
-        );
-      }
-      void logAuditEvent({
-        action: 'ADMIN_LOGIN',
-        targetType: 'admin',
-        targetId: cred.user.uid,
-        description: `Login Admin Pusat via email (${cleanEmail}).`,
-      });
-    } catch (err) {
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/operation-not-allowed') {
-        throw new Error(
-          'Metode Email/Password belum diaktifkan di Firebase Console. Aktifkan di Authentication → Sign-in method → Email/Password, atau gunakan Login Google.'
-        );
-      }
-      if (
-        code === 'auth/invalid-credential' ||
-        code === 'auth/wrong-password' ||
-        code === 'auth/user-not-found'
-      ) {
-        throw new Error('Email atau password Admin Pusat tidak sesuai.');
-      }
-      if (code === 'auth/too-many-requests') {
-        throw new Error('Terlalu banyak percobaan login. Silakan tunggu beberapa saat.');
-      }
-      throw err instanceof Error ? err : new Error('Gagal masuk. Silakan coba lagi.');
-    }
-  };
-
   const loginWithGoogle = async () => {
     setAuthError(null);
     try {
@@ -208,32 +139,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const check = await checkAdminAuthorization(cred.user);
       if (!check.allowed) {
         await firebaseSignOut(auth);
-        throw new Error(
-          check.reason ||
-            'Akun Google ini tidak terdaftar sebagai Admin Pusat FORKOPAS.'
-        );
+        throw new Error(check.reason || GENERIC_DENIED_MESSAGE);
       }
       void logAuditEvent({
         action: 'ADMIN_LOGIN',
         targetType: 'admin',
         targetId: cred.user.uid,
-        description: `Login Admin Pusat via Google (${cred.user.email || ''}).`,
+        description: 'Login Admin Pusat via Google Sign-In.',
       });
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/popup-closed-by-user') {
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         return;
+      }
+      if (code === 'auth/popup-blocked') {
+        throw new Error('Jendela login Google diblokir oleh browser. Izinkan pop-up lalu coba kembali.');
+      }
+      if (code === 'auth/too-many-requests') {
+        throw new Error('Terlalu banyak percobaan login. Silakan tunggu beberapa saat.');
       }
       throw err instanceof Error ? err : new Error('Login Google gagal.');
     }
-  };
-
-  const sendResetPassword = async (email: string) => {
-    const cleanEmail = email.trim();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      throw new Error('Masukkan alamat email yang valid untuk reset password.');
-    }
-    await sendPasswordResetEmail(auth, cleanEmail);
   };
 
   const logout = async () => {
@@ -249,9 +175,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthorizedAdmin,
         authError,
         clearAuthError: () => setAuthError(null),
-        loginWithEmail,
         loginWithGoogle,
-        sendResetPassword,
         logout,
       }}
     >

@@ -453,6 +453,225 @@ export async function renderFrontCard(
   ctx.restore();
 }
 
+interface SafeRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface TextParagraphSpec {
+  text: string;
+  weight: string;
+  family: string;
+  color: string;
+  sizeOffset?: number;
+}
+
+interface WrappedLineLayout {
+  text: string;
+  font: string;
+  color: string;
+  fontSize: number;
+  lineWidth: number;
+  descent: number;
+}
+
+function measureLineHeightAndDescent(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  fontSize: number
+): { ascent: number; descent: number } {
+  const m = ctx.measureText(text || 'Ag');
+  const ascent =
+    typeof m.actualBoundingBoxAscent === 'number' && m.actualBoundingBoxAscent > 0
+      ? Math.max(m.actualBoundingBoxAscent, fontSize * 0.8)
+      : fontSize * 0.88;
+  const descent =
+    typeof m.actualBoundingBoxDescent === 'number' && m.actualBoundingBoxDescent > 0
+      ? Math.max(m.actualBoundingBoxDescent, fontSize * 0.22)
+      : fontSize * 0.28;
+  return { ascent, descent };
+}
+
+function breakLongWord(
+  ctx: CanvasRenderingContext2D,
+  word: string,
+  maxWidth: number
+): string[] {
+  const parts: string[] = [];
+  let current = '';
+  for (const ch of word) {
+    const candidate = current + ch;
+    if (current && ctx.measureText(candidate).width > maxWidth) {
+      parts.push(current);
+      current = ch;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) parts.push(current);
+  return parts.length > 0 ? parts : [word];
+}
+
+function wrapTextLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string[] {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (!normalized) return [];
+
+  if (ctx.measureText(normalized).width <= maxWidth) {
+    return [normalized];
+  }
+
+  const words = normalized.split(' ');
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    if (!word) continue;
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+      continue;
+    }
+
+    if (current) {
+      lines.push(current);
+      current = '';
+    }
+
+    if (ctx.measureText(word).width <= maxWidth) {
+      current = word;
+    } else {
+      const broken = breakLongWord(ctx, word, maxWidth);
+      for (let i = 0; i < broken.length - 1; i++) {
+        lines.push(broken[i]);
+      }
+      current = broken[broken.length - 1];
+    }
+  }
+
+  if (current) lines.push(current);
+  return lines;
+}
+
+/**
+ * Wraps, measures, proportionally scales, verifies bounding-box containment
+ * (both horizontal width and real glyph descender height), and draws text
+ * strictly clipped within `box`. Never deletes or truncates input paragraphs.
+ */
+function drawFittedTextBox(
+  ctx: CanvasRenderingContext2D,
+  paragraphs: TextParagraphSpec[],
+  box: SafeRect,
+  options: {
+    initialFontSize: number;
+    minFontSize: number;
+    lineHeightRatio: number;
+    hardMinFontSize?: number;
+  }
+): { finalFontSize: number; bottomY: number; lineCount: number } {
+  const cleanParagraphs = paragraphs.filter((p) => p.text.trim().length > 0);
+  if (cleanParagraphs.length === 0 || box.width <= 4 || box.height <= 4) {
+    return { finalFontSize: options.initialFontSize, bottomY: box.y, lineCount: 0 };
+  }
+
+  const absoluteMin = options.hardMinFontSize ?? 7;
+
+  const computeLayout = (
+    baseSize: number,
+    lineRatio: number
+  ): {
+    lines: WrappedLineLayout[];
+    step: number;
+    totalHeight: number;
+    maxLineWidth: number;
+  } => {
+    const lines: WrappedLineLayout[] = [];
+    let maxLineWidth = 0;
+    let maxFontSize = baseSize;
+
+    for (const p of cleanParagraphs) {
+      const fontSize = Math.max(absoluteMin, baseSize + (p.sizeOffset ?? 0));
+      if (fontSize > maxFontSize) maxFontSize = fontSize;
+      const font = `${p.weight} ${fontSize}px ${p.family}`;
+      ctx.font = font;
+      const wrapped = wrapTextLines(ctx, p.text, box.width);
+      for (const wLine of wrapped) {
+        const lineWidth = ctx.measureText(wLine).width;
+        const { descent } = measureLineHeightAndDescent(ctx, wLine, fontSize);
+        if (lineWidth > maxLineWidth) maxLineWidth = lineWidth;
+        lines.push({ text: wLine, font, color: p.color, fontSize, lineWidth, descent });
+      }
+    }
+
+    const step = Math.max(maxFontSize * lineRatio, maxFontSize + 1);
+    const last = lines[lines.length - 1];
+    const lastBottomOffset = last
+      ? Math.max(last.fontSize * 1.05, last.fontSize * 0.88 + last.descent)
+      : 0;
+    const totalHeight = lines.length > 0 ? (lines.length - 1) * step + lastBottomOffset : 0;
+
+    return { lines, step, totalHeight, maxLineWidth };
+  };
+
+  let chosenSize = options.initialFontSize;
+  let chosenRatio = options.lineHeightRatio;
+  let chosen = computeLayout(chosenSize, chosenRatio);
+
+  // Pass 1: scale proportionally within preferred lineHeightRatio down to minFontSize
+  while (
+    (chosen.totalHeight > box.height || chosen.maxLineWidth > box.width + 0.5) &&
+    chosenSize > options.minFontSize
+  ) {
+    chosenSize = Math.max(options.minFontSize, Math.round((chosenSize - 0.5) * 2) / 2);
+    chosen = computeLayout(chosenSize, chosenRatio);
+  }
+
+  // Pass 2: if still tight (extreme multi-line text), tighten line spacing slightly then scale down to hardMinFontSize
+  if (chosen.totalHeight > box.height || chosen.maxLineWidth > box.width + 0.5) {
+    chosenRatio = Math.min(chosenRatio, 1.12);
+    chosen = computeLayout(chosenSize, chosenRatio);
+    while (
+      (chosen.totalHeight > box.height || chosen.maxLineWidth > box.width + 0.5) &&
+      chosenSize > absoluteMin
+    ) {
+      chosenSize = Math.max(absoluteMin, Math.round((chosenSize - 0.5) * 2) / 2);
+      chosen = computeLayout(chosenSize, chosenRatio);
+    }
+  }
+
+  // Hard bounding-box clipping safety so zero ink can ever cross the safe boundary
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(box.x, box.y, box.width, box.height);
+  ctx.clip();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+
+  let cursorY = box.y;
+  let actualBottomY = box.y;
+  for (const line of chosen.lines) {
+    ctx.font = line.font;
+    ctx.fillStyle = line.color;
+    // Extra horizontal guard: maxWidth = box.width prevents subpixel overflow
+    ctx.fillText(line.text, box.x, cursorY, box.width);
+    const bottom = cursorY + Math.max(line.fontSize * 1.05, line.fontSize * 0.88 + line.descent);
+    if (bottom > actualBottomY) actualBottomY = bottom;
+    cursorY += chosen.step;
+  }
+
+  ctx.restore();
+  return {
+    finalFontSize: chosenSize,
+    bottomY: Math.min(box.y + box.height, actualBottomY),
+    lineCount: chosen.lines.length,
+  };
+}
+
 export async function renderBackCard(
   canvas: HTMLCanvasElement,
   input: Pick<CardRenderInput, 'design' | 'appSettings'>,
@@ -563,51 +782,70 @@ export async function renderBackCard(
     redColor
   );
 
-  // Outer green rounded border frame
+  // Outer green rounded border frame (exact original geometry — untouched)
   const padX = 36;
   const padY = 34;
+  const borderWidth = 7;
+  const borderRadius = 22;
   ctx.save();
-  drawRoundedRectPath(ctx, padX, padY, W - padX * 2, H - padY * 2, 22);
+  drawRoundedRectPath(ctx, padX, padY, W - padX * 2, H - padY * 2, borderRadius);
   ctx.strokeStyle = design.borderColor || '#148f00';
-  ctx.lineWidth = 7;
+  ctx.lineWidth = borderWidth;
   ctx.stroke();
   ctx.restore();
 
-  // Top-left ownership rules (dynamically from App Settings; auto-fits cleanly above the center logo)
+  // Strict inner safe zone inside the green border (clears stroke thickness + corner curves + breathing margin)
+  const borderInnerLeft = padX + borderWidth / 2;   // 39.5
+  const borderInnerRight = W - padX - borderWidth / 2; // 1085.5
+  const borderInnerTop = padY + borderWidth / 2;    // 37.5
+  const borderInnerBottom = H - padY - borderWidth / 2; // 637.5
+
+  const safeLeft = Math.ceil(borderInnerLeft + 26);   // 66
+  const safeRight = Math.floor(borderInnerRight - 26); // 1059
+  const safeTop = Math.ceil(borderInnerTop + 16);     // 54
+  const safeBottom = Math.floor(borderInnerBottom - 16); // 621
+  const safeWidth = safeRight - safeLeft;             // 993
+
+  // Top-left ownership rules — wrapped, auto-scaled, and strictly bounded inside green border & clear of logo
   const termsLines = (Array.isArray(appSettings.termsLines) ? appSettings.termsLines : [])
     .map((line) => String(line ?? '').trim())
     .filter(Boolean)
     .slice(0, 6);
 
   if (termsLines.length > 0) {
-    ctx.save();
-    ctx.fillStyle = '#0f170c';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    const termsStartY = termsLines.length <= 3 ? 76 : 52;
-    const termsBottomLimit = Math.max(termsStartY + 52, design.backLogoY - 10);
-    const termsLineStep =
-      termsLines.length <= 3
-        ? 32
-        : Math.max(16, Math.floor((termsBottomLimit - termsStartY) / termsLines.length));
-    const termsFontBase = termsLines.length <= 3 ? 28 : Math.max(13, Math.min(25, termsLineStep - 3));
-    const termsMaxWidth = W - 148;
-    let ry = termsStartY;
-    termsLines.forEach((line) => {
-      const fittedSize = fitFontText(
-        ctx,
-        line,
-        termsMaxWidth,
-        termsFontBase,
-        13,
-        '500',
-        '"Plus Jakarta Sans", sans-serif'
-      );
-      ctx.font = `500 ${fittedSize}px "Plus Jakarta Sans", sans-serif`;
-      ctx.fillText(line, 74, ry, termsMaxWidth);
-      ry += termsLineStep;
-    });
-    ctx.restore();
+    // Keep strictly above the center logo AND above the diagonal stripes (y=300)
+    // If admin moved the center logo very high (<118px), constrain width to the left column clear of logo
+    const logoTopClear = design.backLogoY - 12;
+    const useLeftColumn = logoTopClear < safeTop + 64;
+    const termsBox: SafeRect = useLeftColumn
+      ? {
+          x: safeLeft,
+          y: safeTop,
+          width: Math.max(180, Math.min(safeWidth, design.backLogoX - 18 - safeLeft)),
+          height: Math.max(60, stripeTop - 14 - safeTop),
+        }
+      : {
+          x: safeLeft,
+          y: safeTop,
+          width: safeWidth,
+          height: Math.max(48, Math.min(logoTopClear, stripeTop - 14) - safeTop),
+        };
+
+    drawFittedTextBox(
+      ctx,
+      termsLines.map((text) => ({
+        text,
+        weight: '500',
+        family: '"Plus Jakarta Sans", sans-serif',
+        color: '#0f170c',
+      })),
+      termsBox,
+      {
+        initialFontSize: termsLines.length <= 3 ? 25 : 22,
+        minFontSize: 11,
+        lineHeightRatio: 1.18,
+      }
+    );
   }
 
   // Center circular FORKOPAS logo
@@ -625,21 +863,31 @@ export async function renderBackCard(
 
   if (!design.backWordmarkUrl && (!isDefaultOrgName || !wordmarkImg)) {
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(safeLeft, safeTop, safeWidth, safeBottom - safeTop);
+    ctx.clip();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     const wSize = fitFontText(
       ctx,
       orgNameText,
-      Math.max(bww + 160, W - 200),
+      safeWidth,
       40,
-      20,
+      18,
       '700',
       '"Stardos Stencil", serif'
     );
     ctx.font = `700 ${wSize}px "Stardos Stencil", serif`;
     ctx.fillStyle = '#111111';
-    ctx.fillText(orgNameText, bwx + bww / 2, bwy);
-    wordmarkBottomY = bwy + wSize + 6;
+    const measuredW = Math.min(safeWidth, ctx.measureText(orgNameText).width);
+    const desiredCenterX = bwx + bww / 2;
+    const centerX = Math.min(
+      safeRight - measuredW / 2,
+      Math.max(safeLeft + measuredW / 2, desiredCenterX)
+    );
+    const drawY = Math.max(design.backLogoY + design.backLogoSize + 4, bwy);
+    ctx.fillText(orgNameText, centerX, drawY, safeWidth);
+    wordmarkBottomY = drawY + wSize + 6;
     ctx.restore();
   } else if (wordmarkImg) {
     const aspect = wordmarkImg.height / wordmarkImg.width;
@@ -648,7 +896,7 @@ export async function renderBackCard(
     wordmarkBottomY = bwy + bwh + 8;
   }
 
-  // Organization full subtitle
+  // Organization full subtitle (strictly bounded within safeLeft..safeRight)
   const fullName = (
     appSettings.organizationFullName || 'FORUM KOMUNIKASI OPERATOR AIRSOFT SPRING INDONESIA'
   )
@@ -658,49 +906,51 @@ export async function renderBackCard(
   let subtitleBottomY = subtitleY + 24;
   if (fullName) {
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(safeLeft, safeTop, safeWidth, safeBottom - safeTop);
+    ctx.clip();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    const subSize = fitFontText(ctx, fullName, W - 140, 22, 13, '500', 'Georgia, serif');
+    const subSize = fitFontText(ctx, fullName, safeWidth, 21, 12, '500', 'Georgia, serif');
     ctx.font = `500 ${subSize}px Georgia, serif`;
     ctx.fillStyle = '#1a1a1a';
-    ctx.fillText(fullName, W / 2, subtitleY);
-    subtitleBottomY = subtitleY + subSize + 10;
+    ctx.fillText(fullName, W / 2, subtitleY, safeWidth);
+    const { descent } = measureLineHeightAndDescent(ctx, fullName, subSize);
+    subtitleBottomY = subtitleY + subSize * 0.88 + descent + 8;
     ctx.restore();
   }
 
-  // Secretariat Pusat address block bottom-left (dynamically from App Settings; stays inside green border)
+  // Secretariat Pusat address block bottom-left — wrapped, auto-scaled, and strictly bounded inside green border
   const secretariatLines = (Array.isArray(appSettings.secretariatLines) ? appSettings.secretariatLines : [])
     .map((line) => String(line ?? '').trim())
     .filter(Boolean)
     .slice(0, 12);
 
   if (secretariatLines.length > 0) {
-    ctx.save();
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = '#111111';
-    const startY = Math.max(464, subtitleBottomY);
-    const bottomLimit = 626;
-    const availableH = Math.max(80, bottomLimit - startY);
-    const lineStep =
-      secretariatLines.length <= 7
-        ? Math.min(23, Math.floor(availableH / Math.max(1, secretariatLines.length)))
-        : Math.max(13, Math.floor(availableH / secretariatLines.length));
-    const bodyBaseSize =
-      secretariatLines.length <= 7 ? 20 : Math.max(11, Math.min(19, lineStep - 2));
-    const titleBaseSize = bodyBaseSize + 1;
-    const maxLineW = W - 152;
+    const secTop = Math.max(464, stripeBot + 14, Math.ceil(subtitleBottomY));
+    const secBox: SafeRect = {
+      x: safeLeft,
+      y: Math.min(secTop, safeBottom - 36),
+      width: safeWidth,
+      height: Math.max(36, safeBottom - Math.min(secTop, safeBottom - 36)),
+    };
 
-    let sy = startY;
-    secretariatLines.forEach((line, idx) => {
-      const weight = idx === 0 ? '700' : '400';
-      const baseSize = idx === 0 ? titleBaseSize : bodyBaseSize;
-      const fittedSize = fitFontText(ctx, line, maxLineW, baseSize, 10, weight, 'Georgia, serif');
-      ctx.font = `${weight} ${fittedSize}px Georgia, serif`;
-      ctx.fillText(line, 76, sy, maxLineW);
-      sy += lineStep;
-    });
-    ctx.restore();
+    drawFittedTextBox(
+      ctx,
+      secretariatLines.map((text, idx) => ({
+        text,
+        weight: idx === 0 ? '700' : '400',
+        family: 'Georgia, serif',
+        color: '#111111',
+        sizeOffset: idx === 0 ? 1 : 0,
+      })),
+      secBox,
+      {
+        initialFontSize: 20,
+        minFontSize: 10,
+        lineHeightRatio: 1.18,
+      }
+    );
   }
 
   ctx.restore();

@@ -45,9 +45,7 @@ import {
   setMemberStatus,
   subscribeAppSettings,
   subscribeDesignSettings,
-  toggleAdminActive,
   updateMemberData,
-  upsertAdminUser,
 } from './services/firestoreService';
 import type {
   AdminUser,
@@ -246,33 +244,6 @@ function AdminShell() {
       setAppSettings(saved);
       notify('success', 'Pengaturan aplikasi berhasil disimpan.');
       const logs = await fetchAuditLogs(150);
-      setAuditLogs(logs);
-    } catch (err) {
-      notify('error', extractFriendlyFirestoreError(err));
-    }
-  };
-
-  const handleAddAdmin = async (params: { uid: string; email: string; displayName: string }) => {
-    try {
-      await upsertAdminUser({ ...params, active: true });
-      notify('success', `Admin Pusat ${params.email} berhasil diotorisasi.`);
-      const [admList, logs] = await Promise.all([fetchAdmins(), fetchAuditLogs(150)]);
-      setAdmins(admList);
-      setAuditLogs(logs);
-    } catch (err) {
-      notify('error', extractFriendlyFirestoreError(err));
-    }
-  };
-
-  const handleToggleAdmin = async (admin: AdminUser, active: boolean) => {
-    try {
-      await toggleAdminActive(admin, active);
-      notify(
-        'success',
-        `Akses ${admin.email} ${active ? 'diaktifkan kembali' : 'dinonaktifkan'}.`
-      );
-      const [admList, logs] = await Promise.all([fetchAdmins(), fetchAuditLogs(150)]);
-      setAdmins(admList);
       setAuditLogs(logs);
     } catch (err) {
       notify('error', extractFriendlyFirestoreError(err));
@@ -533,10 +504,7 @@ function AdminShell() {
               appSettings={appSettings}
               design={design}
               admins={admins}
-              currentUid={user.uid}
               onSaveAppSettings={handleSaveAppSettings}
-              onAddAdmin={handleAddAdmin}
-              onToggleAdmin={handleToggleAdmin}
               onNotify={notify}
             />
           )}

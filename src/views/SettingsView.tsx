@@ -8,10 +8,7 @@ interface SettingsViewProps {
   appSettings: AppSettings;
   design: DesignSettings;
   admins: AdminUser[];
-  currentUid: string;
   onSaveAppSettings: (next: AppSettings) => Promise<void>;
-  onAddAdmin: (params: { uid: string; email: string; displayName: string }) => Promise<void>;
-  onToggleAdmin: (admin: AdminUser, active: boolean) => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 

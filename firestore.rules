@@ -25,6 +25,7 @@ service cloud.firestore {
 
     function isAuthorizedAdminEmail() {
       return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
         && request.auth.token.email_verified == true
         && request.auth.token.email == 'cepotlebay41@gmail.com';
     }
@@ -38,6 +39,10 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.email == 'cepotlebay41@gmail.com';
     }
 
+    function formatSeq(seq) {
+      return seq < 10000 ? ('0' + string(seq)) : string(seq);
+    }
+
     function isValidPrefix(p) {
       return p is string && p.size() >= 2 && p.size() <= 8 && p.matches('^[A-Z0-9]{2,8}$');
     }
@@ -48,7 +53,7 @@ service cloud.firestore {
 
     function isValidOptionalUrl(u) {
       return u is string && u.size() <= 600 && (
-        u == '' || u.matches('^https://.*') || u.matches('^http://.*')
+        u == '' || u.matches('^https://.*')
       );
     }
 
@@ -237,14 +242,14 @@ service cloud.firestore {
         && data.createdAt == request.time;
     }
 
-    // ---------- Connection Probe ----------
+    // ---------- Connection Probe (locked) ----------
     match /test/connection {
-      allow get: if isSignedIn();
+      allow get, list, create, update, delete: if false;
     }
 
     // ---------- Authorized Central Admin (Single Admin Pusat) ----------
     match /admins/{uid} {
-      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow get: if isAuthorizedAdminEmail() && isValidId(uid) && request.auth.uid == uid;
       allow list: if isAdmin();
       // Pengelolaan akun Admin Pusat hanya melalui Firebase Console (tidak ada pendaftaran / perubahan admin dari client)
       allow create, update, delete: if false;
@@ -259,6 +264,7 @@ service cloud.firestore {
         && isValidKtaCounter(incoming())
         && incoming().currentNumber == 1000
         && incoming().totalIssued == 1
+        && incoming().lastIssuedCode == incoming().lastPrefix + '-' + formatSeq(incoming().currentNumber)
         && incoming().updatedAt == request.time;
       allow update: if isAdmin()
         && counterId == 'kta'
@@ -266,6 +272,7 @@ service cloud.firestore {
         && incoming().currentNumber == existing().currentNumber + 1
         && incoming().totalIssued == existing().totalIssued + 1
         && incoming().maxNumber == existing().maxNumber
+        && incoming().lastIssuedCode == incoming().lastPrefix + '-' + formatSeq(incoming().currentNumber)
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['currentNumber', 'totalIssued', 'lastIssuedCode', 'lastPrefix', 'updatedAt', 'updatedBy']);
       allow delete: if false;
@@ -278,12 +285,19 @@ service cloud.firestore {
       allow create: if isAdmin()
         && sequenceId.matches('^[0-9]{5}$')
         && isValidIssuedNumber(incoming())
+        && sequenceId == formatSeq(incoming().sequence)
+        && incoming().code == incoming().prefix + '-' + sequenceId
         && incoming().issuedBy == request.auth.uid
         && incoming().issuedAt == request.time
-        && incoming().status == 'active'
+        && incoming().status in ['active', 'inactive']
         && existsAfter(/databases/$(database)/documents/members/$(incoming().memberId))
+        && getAfter(/databases/$(database)/documents/members/$(incoming().memberId)).data.ktaNumber == incoming().code
+        && getAfter(/databases/$(database)/documents/members/$(incoming().memberId)).data.sequence == incoming().sequence
+        && getAfter(/databases/$(database)/documents/members/$(incoming().memberId)).data.prefix == incoming().prefix
+        && getAfter(/databases/$(database)/documents/members/$(incoming().memberId)).data.status == incoming().status
         && getAfter(/databases/$(database)/documents/counters/kta).data.currentNumber == incoming().sequence
-        && getAfter(/databases/$(database)/documents/counters/kta).data.lastIssuedCode == incoming().code;
+        && getAfter(/databases/$(database)/documents/counters/kta).data.lastIssuedCode == incoming().code
+        && getAfter(/databases/$(database)/documents/counters/kta).data.lastPrefix == incoming().prefix;
       allow update: if isAdmin()
         && sequenceId.matches('^[0-9]{5}$')
         && isValidIssuedNumber(incoming())
@@ -293,6 +307,7 @@ service cloud.firestore {
         && incoming().memberId == existing().memberId
         && incoming().issuedBy == existing().issuedBy
         && incoming().issuedAt == existing().issuedAt
+        && (existing().status != 'deleted' || incoming().status == 'deleted')
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'memberName']);
       allow delete: if false;
     }
@@ -305,11 +320,18 @@ service cloud.firestore {
         && isValidId(memberId)
         && isValidMember(incoming())
         && incoming().id == memberId
+        && incoming().ktaNumber == incoming().prefix + '-' + formatSeq(incoming().sequence)
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/issuedNumbers/$(formatSeq(incoming().sequence)))
+        && getAfter(/databases/$(database)/documents/issuedNumbers/$(formatSeq(incoming().sequence))).data.memberId == memberId
+        && getAfter(/databases/$(database)/documents/issuedNumbers/$(formatSeq(incoming().sequence))).data.code == incoming().ktaNumber
+        && getAfter(/databases/$(database)/documents/issuedNumbers/$(formatSeq(incoming().sequence))).data.sequence == incoming().sequence
+        && getAfter(/databases/$(database)/documents/issuedNumbers/$(formatSeq(incoming().sequence))).data.prefix == incoming().prefix
         && getAfter(/databases/$(database)/documents/counters/kta).data.currentNumber == incoming().sequence
-        && getAfter(/databases/$(database)/documents/counters/kta).data.lastIssuedCode == incoming().ktaNumber;
+        && getAfter(/databases/$(database)/documents/counters/kta).data.lastIssuedCode == incoming().ktaNumber
+        && getAfter(/databases/$(database)/documents/counters/kta).data.lastPrefix == incoming().prefix;
       allow update: if isAdmin()
         && isValidId(memberId)
         && isValidMember(incoming())

@@ -114,7 +114,7 @@ export function isValidHttpsUrl(url: string): boolean {
   if (!url) return true;
   try {
     const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    return parsed.protocol === 'https:';
   } catch {
     return false;
   }

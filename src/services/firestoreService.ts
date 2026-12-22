@@ -10,7 +10,6 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
-  updateDoc,
   writeBatch,
   where,
   getCountFromServer,
@@ -546,6 +545,19 @@ export async function saveDesignSettings(
   isReset = false
 ): Promise<DesignSettings> {
   const actor = currentActor();
+  const urlFields: [string, string][] = [
+    ['Background Depan', settings.frontBgUrl],
+    ['Background Belakang', settings.backBgUrl],
+    ['Logo Depan', settings.frontLogoUrl],
+    ['Wordmark Depan', settings.frontWordmarkUrl],
+    ['Logo Belakang', settings.backLogoUrl],
+    ['Wordmark Belakang', settings.backWordmarkUrl],
+  ];
+  for (const [label, value] of urlFields) {
+    if (!isValidHttpsUrl(value.trim())) {
+      throw new Error(`URL ${label} tidak valid. Gunakan protokol HTTPS (https://) atau kosongkan.`);
+    }
+  }
   const payload = {
     frontBgUrl: settings.frontBgUrl.trim().slice(0, 600),
     backBgUrl: settings.backBgUrl.trim().slice(0, 600),
@@ -704,59 +716,5 @@ export async function fetchAdmins(): Promise<AdminUser[]> {
     return snap.docs.map((d) => ({ ...(d.data() as AdminUser), uid: d.id }));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'admins');
-  }
-}
-
-export async function upsertAdminUser(params: {
-  uid: string;
-  email: string;
-  displayName: string;
-  active: boolean;
-}): Promise<void> {
-  const actor = currentActor();
-  const uid = params.uid.trim();
-  if (!/^[a-zA-Z0-9_-]{4,128}$/.test(uid)) {
-    throw new Error('Firebase Auth UID tidak valid.');
-  }
-  const email = sanitizeText(params.email, 200);
-  const displayName = sanitizeText(params.displayName, 120);
-  if (!email.includes('@')) throw new Error('Email admin tidak valid.');
-  if (!displayName) throw new Error('Nama admin wajib diisi.');
-
-  try {
-    await setDoc(doc(db, 'admins', uid), {
-      uid,
-      email,
-      displayName,
-      role: 'super_admin',
-      active: params.active,
-      createdAt: serverTimestamp(),
-      createdBy: actor.uid,
-    });
-    await logAuditEvent({
-      action: 'ADD_ADMIN',
-      targetType: 'admin',
-      targetId: uid,
-      description: `Menambahkan Admin Pusat ${displayName} (${email}).`,
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `admins/${uid}`);
-  }
-}
-
-export async function toggleAdminActive(admin: AdminUser, active: boolean): Promise<void> {
-  try {
-    await updateDoc(doc(db, 'admins', admin.uid), {
-      displayName: admin.displayName,
-      active,
-    });
-    await logAuditEvent({
-      action: active ? 'ADD_ADMIN' : 'REMOVE_ADMIN',
-      targetType: 'admin',
-      targetId: admin.uid,
-      description: `${active ? 'Mengaktifkan' : 'Menonaktifkan'} akses Admin Pusat ${admin.email}.`,
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `admins/${admin.uid}`);
   }
 }
