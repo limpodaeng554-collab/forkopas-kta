@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AlertCircle, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { DEFAULT_ASSET_PATHS, assetPath } from '../lib/defaults';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export function LoginScreen() {
   const { loginWithGoogle, authError, clearAuthError } = useAuth();
@@ -149,6 +150,10 @@ export function LoginScreen() {
               </svg>
               {googleBusy ? 'Membuka Google...' : 'Masuk dengan Akun Google Admin'}
             </button>
+          </div>
+
+          <div className="mt-5">
+            <PWAInstallButton />
           </div>
 
           <p className="text-xs text-neutral-500 mt-6 leading-relaxed">

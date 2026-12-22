@@ -15,6 +15,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginScreen } from './components/LoginScreen';
 import { ToastStack, type ToastMessage } from './components/Toast';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { DashboardView } from './views/DashboardView';
 import { AddMemberView } from './views/AddMemberView';
 import { MembersDatabaseView } from './views/MembersDatabaseView';
@@ -316,6 +317,7 @@ function AdminShell() {
             </p>
             <p className="text-[11px] text-neutral-500 truncate">{user.email}</p>
           </div>
+          <PWAInstallButton />
           <button
             type="button"
             onClick={() => void logout()}
@@ -375,8 +377,9 @@ function AdminShell() {
                 );
               })}
             </nav>
-            <div className="p-4 border-t border-neutral-800">
-              <p className="text-xs text-neutral-400 truncate mb-2.5">{user.email}</p>
+            <div className="p-4 border-t border-neutral-800 space-y-2.5">
+              <p className="text-xs text-neutral-400 truncate">{user.email}</p>
+              <PWAInstallButton />
               <button
                 type="button"
                 onClick={() => void logout()}

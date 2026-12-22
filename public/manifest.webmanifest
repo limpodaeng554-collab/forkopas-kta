@@ -1,0 +1,41 @@
+{
+  "id": "/forkopas-kta/",
+  "name": "FORKOPAS MEMBER CARD GENERATOR",
+  "short_name": "FORKOPAS KTA",
+  "description": "Sistem administrasi pusat dan generator Kartu Tanda Anggota (KTA) otomatis untuk Forum Komunikasi Operator Airsoft Spring Indonesia.",
+  "lang": "id",
+  "dir": "ltr",
+  "start_url": "/forkopas-kta/",
+  "scope": "/forkopas-kta/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#0a0a0a",
+  "background_color": "#0a0a0a",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/forkopas-kta/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/forkopas-kta/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/forkopas-kta/icons/icon-maskable-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/forkopas-kta/icons/icon-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
