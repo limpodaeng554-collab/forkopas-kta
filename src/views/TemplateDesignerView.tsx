@@ -23,11 +23,11 @@ type AssetKey =
   | 'backBgUrl';
 
 const ASSET_SLOTS: { key: AssetKey; label: string; hint: string; maxMb: number }[] = [
-  { key: 'frontLogoUrl', label: 'Logo Bulat Depan', hint: 'PNG transparan disarankan · Maks. 3 MB', maxMb: 3 },
-  { key: 'frontWordmarkUrl', label: 'Logo Tulisan Depan', hint: 'PNG transparan · Maks. 3 MB', maxMb: 3 },
+  { key: 'frontLogoUrl', label: 'Logo Bulat Depan', hint: 'Kosong = logo asli template · Upload untuk mengganti (Maks. 3 MB)', maxMb: 3 },
+  { key: 'frontWordmarkUrl', label: 'Logo Tulisan Depan', hint: 'Kosong = tulisan asli template · Upload untuk mengganti (Maks. 3 MB)', maxMb: 3 },
   { key: 'backLogoUrl', label: 'Logo Bulat Belakang', hint: 'PNG transparan · Maks. 3 MB', maxMb: 3 },
   { key: 'backWordmarkUrl', label: 'Logo Tulisan Belakang', hint: 'PNG transparan · Maks. 3 MB', maxMb: 3 },
-  { key: 'frontBgUrl', label: 'Background Depan', hint: 'JPG/PNG/WebP 1125×675 px · Maks. 5 MB', maxMb: 5 },
+  { key: 'frontBgUrl', label: 'Background Depan', hint: 'Kosong = template asli FORKOPAS · 1125×675 px (Maks. 5 MB)', maxMb: 5 },
   { key: 'backBgUrl', label: 'Background Belakang', hint: 'JPG/PNG/WebP 1125×675 px · Maks. 5 MB', maxMb: 5 },
 ];
 
@@ -302,7 +302,13 @@ export function TemplateDesignerView({
           )}
 
           {activeTab === 'front' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="space-y-5">
+              {!draft.frontBgUrl.trim() && (
+                <p className="text-xs text-neutral-400 bg-neutral-950 border border-neutral-800 rounded-md px-3.5 py-2.5">
+                  Sedang menggunakan template depan asli FORKOPAS. Bingkai hijau, watermark, logo bulat, dan tulisan bawah dipertahankan dari desain asli agar tidak bertumpuk (akan mengikuti slider jika Anda mengunggah aset/background pengganti).
+                </p>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               <div className="space-y-3">
                 <h3 className="text-xs font-semibold text-white pb-2 border-b border-neutral-800">
                   Foto Anggota
@@ -348,6 +354,7 @@ export function TemplateDesignerView({
                 {sliderField('Posisi X', 'frontWordmarkX', 400, 900)}
                 {sliderField('Posisi Y', 'frontWordmarkY', 420, 620)}
                 {sliderField('Lebar Tulisan', 'frontWordmarkW', 160, 540)}
+              </div>
               </div>
             </div>
           )}

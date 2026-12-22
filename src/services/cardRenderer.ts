@@ -153,68 +153,80 @@ export async function renderFrontCard(
   ctx.fillStyle = '#110b0a';
   ctx.fillRect(0, 0, W, H);
 
-  const frontBgSrc = design.frontBgUrl || assetPath(DEFAULT_ASSET_PATHS.frontBg);
-  const logoSrc = design.frontLogoUrl || assetPath(DEFAULT_ASSET_PATHS.logo);
-  const wordmarkSrc = design.frontWordmarkUrl || assetPath(DEFAULT_ASSET_PATHS.frontWordmark);
+  const isOriginalFrontTemplate = !design.frontBgUrl.trim();
+  const frontBgSrc = design.frontBgUrl.trim() || assetPath(DEFAULT_ASSET_PATHS.frontBg);
+  const logoSrc = design.frontLogoUrl.trim() || assetPath(DEFAULT_ASSET_PATHS.logo);
+  const wordmarkSrc = design.frontWordmarkUrl.trim() || assetPath(DEFAULT_ASSET_PATHS.frontWordmark);
   const photoSrc = photoOverrideDataUrl || member.photoUrl || '';
 
   const [bgImg, logoImg, wordmarkImg, photoImg] = await Promise.all([
     loadImage(frontBgSrc),
-    loadImage(logoSrc),
-    loadImage(wordmarkSrc),
+    isOriginalFrontTemplate && !design.frontLogoUrl.trim() ? Promise.resolve(null) : loadImage(logoSrc),
+    isOriginalFrontTemplate &&
+    !design.frontWordmarkUrl.trim() &&
+    appSettings.organizationName === 'FORKOPAS INDONESIA'
+      ? Promise.resolve(null)
+      : loadImage(wordmarkSrc),
     photoSrc ? loadImage(photoSrc) : Promise.resolve(null),
   ]);
 
   if (bgImg) {
-    drawImageCover(ctx, bgImg, 0, 0, W, H);
+    if (isOriginalFrontTemplate) {
+      // Render authentic original front template 1:1 with exact proportions & colors
+      ctx.drawImage(bgImg, 0, 0, W, H);
+    } else {
+      drawImageCover(ctx, bgImg, 0, 0, W, H);
+    }
   }
 
-  // Measured dark scrim on left/text zone for rock-solid legibility
-  const scrim = ctx.createLinearGradient(0, 0, W * 0.72, 0);
-  scrim.addColorStop(0, 'rgba(14, 9, 8, 0.88)');
-  scrim.addColorStop(0.55, 'rgba(14, 9, 8, 0.62)');
-  scrim.addColorStop(1, 'rgba(14, 9, 8, 0.08)');
-  ctx.fillStyle = scrim;
-  ctx.fillRect(0, 0, W, H);
+  // Only apply tactical dark scrim, vignette, and extra watermark when using a custom uploaded background
+  if (!isOriginalFrontTemplate) {
+    const scrim = ctx.createLinearGradient(0, 0, W * 0.72, 0);
+    scrim.addColorStop(0, 'rgba(14, 9, 8, 0.88)');
+    scrim.addColorStop(0.55, 'rgba(14, 9, 8, 0.62)');
+    scrim.addColorStop(1, 'rgba(14, 9, 8, 0.08)');
+    ctx.fillStyle = scrim;
+    ctx.fillRect(0, 0, W, H);
 
-  // Subtle top/bottom vignette
-  const vGrad = ctx.createLinearGradient(0, 0, 0, H);
-  vGrad.addColorStop(0, 'rgba(0,0,0,0.45)');
-  vGrad.addColorStop(0.18, 'rgba(0,0,0,0)');
-  vGrad.addColorStop(0.82, 'rgba(0,0,0,0)');
-  vGrad.addColorStop(1, 'rgba(0,0,0,0.55)');
-  ctx.fillStyle = vGrad;
-  ctx.fillRect(0, 0, W, H);
+    const vGrad = ctx.createLinearGradient(0, 0, 0, H);
+    vGrad.addColorStop(0, 'rgba(0,0,0,0.45)');
+    vGrad.addColorStop(0.18, 'rgba(0,0,0,0)');
+    vGrad.addColorStop(0.82, 'rgba(0,0,0,0)');
+    vGrad.addColorStop(1, 'rgba(0,0,0,0.55)');
+    ctx.fillStyle = vGrad;
+    ctx.fillRect(0, 0, W, H);
 
-  // Subtle circular logo watermark on left half matching reference
-  if (design.showWatermark && logoImg) {
+    if (design.showWatermark && logoImg) {
+      ctx.save();
+      ctx.globalAlpha = 0.16;
+      const wmSize = 720;
+      ctx.drawImage(logoImg, -165, -22, wmSize, wmSize);
+      ctx.restore();
+    }
+  }
+
+  // Outer green rounded border frame (exact original template coords: x=35, y=34, w=1050, h=600)
+  // Avoid double-stroking on top of the original template unless borderColor is customized.
+  const customBorder = (design.borderColor || '#148f00').toLowerCase() !== '#148f00';
+  if (!isOriginalFrontTemplate || customBorder) {
     ctx.save();
-    ctx.globalAlpha = 0.16;
-    const wmSize = 720;
-    ctx.drawImage(logoImg, -165, -22, wmSize, wmSize);
+    drawRoundedRectPath(ctx, 35, 34, 1050, 600, 22);
+    ctx.strokeStyle = design.borderColor || '#148f00';
+    ctx.lineWidth = 7;
+    ctx.stroke();
     ctx.restore();
   }
 
-  // Outer green rounded border frame matching reference
-  const padX = 36;
-  const padY = 34;
-  ctx.save();
-  drawRoundedRectPath(ctx, padX, padY, W - padX * 2, H - padY * 2, 22);
-  ctx.strokeStyle = design.borderColor || '#148f00';
-  ctx.lineWidth = 7;
-  ctx.stroke();
-  ctx.restore();
-
-  // Member Photo box with crisp white border
+  // Member Photo box with crisp white border matching original template (outer x=116, y=107, w=261, h=306)
   const px = design.photoX;
   const py = design.photoY;
   const pw = design.photoW;
   const ph = design.photoH;
-  const frameThick = 7;
+  const frameThick = 6;
 
   ctx.save();
   ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-  ctx.shadowBlur = 16;
+  ctx.shadowBlur = 12;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(px - frameThick, py - frameThick, pw + frameThick * 2, ph + frameThick * 2);
   ctx.restore();
@@ -239,7 +251,7 @@ export async function renderFrontCard(
     ctx.textAlign = 'left';
   }
 
-  // Code 128 Barcode with pure white quiet zone
+  // Code 128 Barcode with pure white quiet zone matching original slot (x=70, y=431, w=343, h=121)
   const bx = design.barcodeX;
   const by = design.barcodeY;
   const bw = design.barcodeW;
@@ -253,14 +265,14 @@ export async function renderFrontCard(
   ctx.drawImage(barcodeCanvas, bx + 4, by + 2, bw - 8, bh - 4);
   ctx.restore();
 
-  // Member number text below barcode (spaced white text matching reference)
+  // Member number text below barcode (spaced white text matching original y=560..575)
   ctx.save();
   const codeText = formatKtaSpaced(member.ktaNumber || 'BGR-01000');
   const codeFontSize = fitFontText(
     ctx,
     codeText,
-    bw - 6,
-    22,
+    bw - 8,
+    21,
     13,
     '600',
     '"JetBrains Mono", "Plus Jakarta Sans", monospace'
@@ -271,15 +283,16 @@ export async function renderFrontCard(
   ctx.textBaseline = 'top';
   ctx.shadowColor = 'rgba(0,0,0,0.85)';
   ctx.shadowBlur = 4;
-  ctx.fillText(codeText, bx + bw / 2, by + bh + 12);
+  ctx.fillText(codeText, bx + bw / 2, by + bh + 8);
   ctx.restore();
 
-  // Member Details Column (right of photo)
+  // Member Details Column (exact original rhythm: Name y=80; labels y=147/253/359/465; values +39)
   const tx = design.textX;
   let ty = design.textY;
   const ts = design.textScale || 1;
-  const maxNameWidth = W - tx - 56;
-  const maxInfoWidth = Math.max(240, design.frontLogoX - tx - 14);
+  const maxNameWidth = W - tx - 62;
+  const logoLeftBound = isOriginalFrontTemplate ? 848 : design.frontLogoX;
+  const logoTopBound = isOriginalFrontTemplate ? 348 : design.frontLogoY;
 
   const displayName = member.nickname.trim()
     ? `${member.fullName.toUpperCase()} (${member.nickname.toUpperCase()})`
@@ -288,7 +301,7 @@ export async function renderFrontCard(
   ctx.save();
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.shadowColor = 'rgba(0,0,0,0.8)';
+  ctx.shadowColor = 'rgba(0,0,0,0.88)';
   ctx.shadowBlur = 6;
   ctx.shadowOffsetY = 2;
 
@@ -296,7 +309,7 @@ export async function renderFrontCard(
     ctx,
     displayName,
     maxNameWidth,
-    Math.round(38 * ts),
+    Math.round(39 * ts),
     19,
     '700',
     '"Plus Jakarta Sans", sans-serif'
@@ -305,43 +318,60 @@ export async function renderFrontCard(
   ctx.fillStyle = '#ffffff';
   ctx.fillText(displayName, tx, ty);
 
-  ty += Math.round(nameFontSize + 30 * ts);
+  // Align first label baseline to original y=147 when textY=80 and textScale=1
+  ty = design.textY + Math.round(67 * ts);
 
-  const drawField = (label: string, value: string, maxW: number) => {
+  const drawField = (label: string, value: string) => {
+    const rowBottomEstimate = ty + Math.round(70 * ts);
+    const maxW =
+      rowBottomEstimate > logoTopBound
+        ? Math.max(220, logoLeftBound - tx - 16)
+        : maxNameWidth;
+
     const labelSize = Math.round(25 * ts);
     ctx.font = `500 ${labelSize}px "Plus Jakarta Sans", sans-serif`;
     ctx.fillStyle = '#e5e5e5';
     ctx.fillText(`${label} :`, tx, ty);
-    ty += Math.round(labelSize + 8 * ts);
 
+    const valY = ty + Math.round(39 * ts);
     const valText = value || '-';
     const valSize = fitFontText(
       ctx,
       valText,
       maxW,
-      Math.round(35 * ts),
+      Math.round(36 * ts),
       18,
       '700',
       '"Plus Jakarta Sans", sans-serif'
     );
     ctx.font = `700 ${valSize}px "Plus Jakarta Sans", sans-serif`;
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(valText, tx, ty);
-    ty += Math.round(valSize + 32 * ts);
+    ctx.fillText(valText, tx, valY);
+
+    ty += Math.round(106 * ts);
   };
 
-  drawField('POSITION', (member.position || 'MEMBER').toUpperCase(), maxInfoWidth);
-  drawField('CONTACT', member.contact || '-', maxInfoWidth);
-  drawField('UNIT', member.unit || '-', maxInfoWidth);
-  drawField('EXP. DATE', 'LIFE TIME', maxInfoWidth);
+  drawField('POSITION', (member.position || 'MEMBER').toUpperCase());
+  drawField('CONTACT', member.contact || '-');
+  drawField('UNIT', member.unit || '-');
+  drawField('EXP. DATE', 'LIFE TIME');
   ctx.restore();
 
-  // Bottom-right Circular Logo with soft warm glow
+  // Bottom-right Circular Logo:
+  // Preserved directly from the original front template unless admin uploads a custom logo or custom background.
   const flx = design.frontLogoX;
   const fly = design.frontLogoY;
   const fls = design.frontLogoSize;
-  if (logoImg) {
+  const shouldDrawLogo = !isOriginalFrontTemplate || Boolean(design.frontLogoUrl.trim());
+  if (shouldDrawLogo && logoImg) {
     ctx.save();
+    if (isOriginalFrontTemplate && design.frontLogoUrl.trim()) {
+      // Mask original logo circle softly before drawing custom replacement logo
+      ctx.fillStyle = '#140d0c';
+      ctx.beginPath();
+      ctx.arc(940, 447, 100, 0, Math.PI * 2);
+      ctx.fill();
+    }
     const glowCenterX = flx + fls / 2;
     const glowCenterY = fly + fls / 2;
     const glow = ctx.createRadialGradient(
@@ -364,47 +394,60 @@ export async function renderFrontCard(
     ctx.restore();
   }
 
-  // Front Wordmark below logo
+  // Front Wordmark below logo:
+  // Preserved directly from the original front template unless admin uploads a custom wordmark, custom background, or renames the organization.
   const fwx = design.frontWordmarkX;
   const fwy = design.frontWordmarkY;
   const fww = design.frontWordmarkW;
-  if (wordmarkImg && !design.frontWordmarkUrl && appSettings.organizationName !== 'FORKOPAS INDONESIA') {
-    // If org name changed in settings & no custom wordmark uploaded, render stencil text
-    ctx.save();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    const wSize = fitFontText(
-      ctx,
-      appSettings.organizationName.toUpperCase(),
-      fww,
-      36,
-      18,
-      '700',
-      '"Stardos Stencil", serif'
-    );
-    ctx.font = `700 ${wSize}px "Stardos Stencil", serif`;
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = 'rgba(242, 234, 200, 0.65)';
-    ctx.strokeText(appSettings.organizationName.toUpperCase(), fwx + fww / 2, fwy);
-    ctx.fillStyle = '#0c0c0c';
-    ctx.fillText(appSettings.organizationName.toUpperCase(), fwx + fww / 2, fwy);
-    ctx.restore();
-  } else if (wordmarkImg) {
-    const aspect = wordmarkImg.height / wordmarkImg.width;
-    const fwh = Math.round(fww * aspect);
-    ctx.save();
-    ctx.shadowColor = 'rgba(242, 234, 200, 0.6)';
-    ctx.shadowBlur = 10;
-    ctx.drawImage(wordmarkImg, fwx, fwy, fww, fwh);
-    ctx.restore();
-  } else {
-    ctx.save();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.font = '700 32px "Stardos Stencil", serif';
-    ctx.fillStyle = '#ede6c8';
-    ctx.fillText(appSettings.organizationName.toUpperCase(), fwx + fww / 2, fwy);
-    ctx.restore();
+  const orgNameChanged = appSettings.organizationName !== 'FORKOPAS INDONESIA';
+  const shouldDrawWordmark =
+    !isOriginalFrontTemplate || Boolean(design.frontWordmarkUrl.trim()) || orgNameChanged;
+
+  if (shouldDrawWordmark) {
+    if (isOriginalFrontTemplate) {
+      // Mask original wordmark area cleanly before drawing replacement
+      ctx.save();
+      ctx.fillStyle = '#140d0c';
+      ctx.fillRect(664, 566, 396, 52);
+      ctx.restore();
+    }
+    if (wordmarkImg && !design.frontWordmarkUrl.trim() && orgNameChanged) {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const wSize = fitFontText(
+        ctx,
+        appSettings.organizationName.toUpperCase(),
+        fww,
+        36,
+        18,
+        '700',
+        '"Stardos Stencil", serif'
+      );
+      ctx.font = `700 ${wSize}px "Stardos Stencil", serif`;
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(242, 234, 200, 0.65)';
+      ctx.strokeText(appSettings.organizationName.toUpperCase(), fwx + fww / 2, fwy);
+      ctx.fillStyle = '#0c0c0c';
+      ctx.fillText(appSettings.organizationName.toUpperCase(), fwx + fww / 2, fwy);
+      ctx.restore();
+    } else if (wordmarkImg) {
+      const aspect = wordmarkImg.height / wordmarkImg.width;
+      const fwh = Math.round(fww * aspect);
+      ctx.save();
+      ctx.shadowColor = 'rgba(242, 234, 200, 0.6)';
+      ctx.shadowBlur = 10;
+      ctx.drawImage(wordmarkImg, fwx, fwy, fww, fwh);
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.font = '700 32px "Stardos Stencil", serif';
+      ctx.fillStyle = '#ede6c8';
+      ctx.fillText(appSettings.organizationName.toUpperCase(), fwx + fww / 2, fwy);
+      ctx.restore();
+    }
   }
 
   ctx.restore();
