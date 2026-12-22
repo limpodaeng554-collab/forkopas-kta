@@ -1,0 +1,6 @@
+{
+  "name": "FORKOPAS Member Card Generator",
+  "description": "Sistem administrasi pusat dan generator Kartu Tanda Anggota (KTA) otomatis untuk Forum Komunikasi Operator Airsoft Spring Indonesia.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

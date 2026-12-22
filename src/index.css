@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Barlow Condensed", sans-serif;
+  --font-sans: "Plus Jakarta Sans", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  --font-stencil: "Stardos Stencil", serif;
+
+  --color-forkopas-red: #dc2626;
+  --color-forkopas-red-dark: #991b1b;
+  --color-forkopas-green: #16a34a;
+  --color-forkopas-card-green: #148f00;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #0a0a0a;
+    color: #f5f5f5;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Custom slim scrollbar for dark tactical console */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #111111;
+}
+::-webkit-scrollbar-thumb {
+  background: #2e2e2e;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #444444;
+}
+
+/* Print layout for KTA cards */
+@media print {
+  @page {
+    margin: 8mm;
+  }
+  body * {
+    visibility: hidden !important;
+  }
+  #kta-print-area,
+  #kta-print-area * {
+    visibility: visible !important;
+  }
+  #kta-print-area {
+    position: fixed !important;
+    inset: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 8mm !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+  }
+}

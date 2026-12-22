@@ -1,0 +1,360 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Primitives ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrapOwner() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'limpodaeng554@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapOwner() || (
+        isSignedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+      );
+    }
+
+    function isValidPrefix(p) {
+      return p is string && p.size() >= 2 && p.size() <= 8 && p.matches('^[A-Z0-9]{2,8}$');
+    }
+
+    function isValidKtaNumber(code) {
+      return code is string && code.size() >= 8 && code.size() <= 14 && code.matches('^[A-Z0-9]{2,8}-[0-9]{5}$');
+    }
+
+    function isValidOptionalUrl(u) {
+      return u is string && u.size() <= 600 && (
+        u == '' || u.matches('^https://.*') || u.matches('^http://.*')
+      );
+    }
+
+    function isValidIsoDate(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'createdAt', 'createdBy'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'active', 'createdAt', 'createdBy'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role == 'super_admin'
+        && data.active is bool
+        && data.createdAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidKtaCounter(data) {
+      return data.keys().hasAll(['currentNumber', 'maxNumber', 'totalIssued', 'lastIssuedCode', 'lastPrefix', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['currentNumber', 'maxNumber', 'totalIssued', 'lastIssuedCode', 'lastPrefix', 'updatedAt', 'updatedBy'])
+        && data.currentNumber is int && data.currentNumber >= 1000 && data.currentNumber <= 99999
+        && data.maxNumber is int && data.maxNumber == 99999
+        && data.totalIssued is int && data.totalIssued >= 1 && data.totalIssued <= 99000
+        && isValidKtaNumber(data.lastIssuedCode)
+        && isValidPrefix(data.lastPrefix)
+        && data.updatedAt is timestamp
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidIssuedNumber(data) {
+      return data.keys().hasAll(['sequence', 'code', 'prefix', 'memberId', 'memberName', 'issuedBy', 'issuedAt', 'status'])
+        && data.keys().hasOnly(['sequence', 'code', 'prefix', 'memberId', 'memberName', 'issuedBy', 'issuedAt', 'status'])
+        && data.sequence is int && data.sequence >= 1000 && data.sequence <= 99999
+        && isValidKtaNumber(data.code)
+        && isValidPrefix(data.prefix)
+        && isValidId(data.memberId)
+        && data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120
+        && isValidId(data.issuedBy)
+        && data.issuedAt is timestamp
+        && data.status in ['active', 'inactive', 'deleted'];
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll([
+          'id', 'ktaNumber', 'sequence', 'prefix', 'fullName', 'nickname',
+          'position', 'contact', 'unit', 'photoUrl', 'photoPublicId',
+          'issuedDate', 'expiryDate', 'status', 'createdBy', 'createdAt',
+          'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ktaNumber', 'sequence', 'prefix', 'fullName', 'nickname',
+          'position', 'contact', 'unit', 'photoUrl', 'photoPublicId',
+          'issuedDate', 'expiryDate', 'status', 'createdBy', 'createdAt',
+          'updatedBy', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidKtaNumber(data.ktaNumber)
+        && data.sequence is int && data.sequence >= 1000 && data.sequence <= 99999
+        && isValidPrefix(data.prefix)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.nickname is string && data.nickname.size() <= 60
+        && data.position is string && data.position.size() >= 1 && data.position.size() <= 80
+        && data.contact is string && data.contact.size() >= 1 && data.contact.size() <= 40
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 100
+        && isValidOptionalUrl(data.photoUrl)
+        && data.photoPublicId is string && data.photoPublicId.size() <= 200
+        && isValidIsoDate(data.issuedDate)
+        && data.expiryDate == 'LIFE TIME'
+        && data.status in ['active', 'inactive']
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDesignSettings(data) {
+      return data.keys().hasAll([
+          'frontBgUrl', 'backBgUrl', 'frontLogoUrl', 'frontWordmarkUrl',
+          'backLogoUrl', 'backWordmarkUrl', 'borderColor', 'showWatermark',
+          'photoX', 'photoY', 'photoW', 'photoH',
+          'barcodeX', 'barcodeY', 'barcodeW', 'barcodeH',
+          'textX', 'textY', 'textScale',
+          'frontLogoX', 'frontLogoY', 'frontLogoSize',
+          'frontWordmarkX', 'frontWordmarkY', 'frontWordmarkW',
+          'backLogoX', 'backLogoY', 'backLogoSize',
+          'backWordmarkX', 'backWordmarkY', 'backWordmarkW',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'frontBgUrl', 'backBgUrl', 'frontLogoUrl', 'frontWordmarkUrl',
+          'backLogoUrl', 'backWordmarkUrl', 'borderColor', 'showWatermark',
+          'photoX', 'photoY', 'photoW', 'photoH',
+          'barcodeX', 'barcodeY', 'barcodeW', 'barcodeH',
+          'textX', 'textY', 'textScale',
+          'frontLogoX', 'frontLogoY', 'frontLogoSize',
+          'frontWordmarkX', 'frontWordmarkY', 'frontWordmarkW',
+          'backLogoX', 'backLogoY', 'backLogoSize',
+          'backWordmarkX', 'backWordmarkY', 'backWordmarkW',
+          'updatedAt', 'updatedBy'
+        ])
+        && isValidOptionalUrl(data.frontBgUrl)
+        && isValidOptionalUrl(data.backBgUrl)
+        && isValidOptionalUrl(data.frontLogoUrl)
+        && isValidOptionalUrl(data.frontWordmarkUrl)
+        && isValidOptionalUrl(data.backLogoUrl)
+        && isValidOptionalUrl(data.backWordmarkUrl)
+        && data.borderColor is string && data.borderColor.matches('^#[0-9a-fA-F]{6}$')
+        && data.showWatermark is bool
+        && data.photoX is number && data.photoX >= 0 && data.photoX <= 1125
+        && data.photoY is number && data.photoY >= 0 && data.photoY <= 675
+        && data.photoW is number && data.photoW >= 60 && data.photoW <= 600
+        && data.photoH is number && data.photoH >= 60 && data.photoH <= 600
+        && data.barcodeX is number && data.barcodeX >= 0 && data.barcodeX <= 1125
+        && data.barcodeY is number && data.barcodeY >= 0 && data.barcodeY <= 675
+        && data.barcodeW is number && data.barcodeW >= 120 && data.barcodeW <= 700
+        && data.barcodeH is number && data.barcodeH >= 40 && data.barcodeH <= 260
+        && data.textX is number && data.textX >= 0 && data.textX <= 1125
+        && data.textY is number && data.textY >= 0 && data.textY <= 675
+        && data.textScale is number && data.textScale >= 0.5 && data.textScale <= 1.8
+        && data.frontLogoX is number && data.frontLogoX >= 0 && data.frontLogoX <= 1125
+        && data.frontLogoY is number && data.frontLogoY >= 0 && data.frontLogoY <= 675
+        && data.frontLogoSize is number && data.frontLogoSize >= 40 && data.frontLogoSize <= 400
+        && data.frontWordmarkX is number && data.frontWordmarkX >= 0 && data.frontWordmarkX <= 1125
+        && data.frontWordmarkY is number && data.frontWordmarkY >= 0 && data.frontWordmarkY <= 675
+        && data.frontWordmarkW is number && data.frontWordmarkW >= 80 && data.frontWordmarkW <= 700
+        && data.backLogoX is number && data.backLogoX >= 0 && data.backLogoX <= 1125
+        && data.backLogoY is number && data.backLogoY >= 0 && data.backLogoY <= 675
+        && data.backLogoSize is number && data.backLogoSize >= 40 && data.backLogoSize <= 400
+        && data.backWordmarkX is number && data.backWordmarkX >= 0 && data.backWordmarkX <= 1125
+        && data.backWordmarkY is number && data.backWordmarkY >= 0 && data.backWordmarkY <= 675
+        && data.backWordmarkW is number && data.backWordmarkW >= 80 && data.backWordmarkW <= 700
+        && data.updatedAt is timestamp
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll([
+          'organizationName', 'organizationFullName', 'defaultPrefix',
+          'availablePrefixes', 'termsLines', 'secretariatLines',
+          'cardPrintPreset', 'cloudinaryCloudName', 'cloudinaryUploadPreset',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'organizationName', 'organizationFullName', 'defaultPrefix',
+          'availablePrefixes', 'termsLines', 'secretariatLines',
+          'cardPrintPreset', 'cloudinaryCloudName', 'cloudinaryUploadPreset',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.organizationName is string && data.organizationName.size() >= 1 && data.organizationName.size() <= 80
+        && data.organizationFullName is string && data.organizationFullName.size() >= 1 && data.organizationFullName.size() <= 160
+        && isValidPrefix(data.defaultPrefix)
+        && data.availablePrefixes is list && data.availablePrefixes.size() >= 1 && data.availablePrefixes.size() <= 50 && data.availablePrefixes[0] is string
+        && data.termsLines is list && data.termsLines.size() >= 1 && data.termsLines.size() <= 6 && data.termsLines[0] is string
+        && data.secretariatLines is list && data.secretariatLines.size() >= 1 && data.secretariatLines.size() <= 12 && data.secretariatLines[0] is string
+        && data.cardPrintPreset in ['reference', 'id1']
+        && data.cloudinaryCloudName is string && data.cloudinaryCloudName.size() <= 100
+        && data.cloudinaryUploadPreset is string && data.cloudinaryUploadPreset.size() <= 100
+        && data.updatedAt is timestamp
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'action', 'targetType', 'targetId', 'ktaNumber',
+          'description', 'actorUid', 'actorEmail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'action', 'targetType', 'targetId', 'ktaNumber',
+          'description', 'actorUid', 'actorEmail', 'createdAt'
+        ])
+        && data.action in [
+          'CREATE_MEMBER', 'UPDATE_MEMBER', 'DEACTIVATE_MEMBER', 'ACTIVATE_MEMBER',
+          'DELETE_MEMBER', 'PRINT_CARD', 'EXPORT_PNG', 'EXPORT_PDF',
+          'UPDATE_DESIGN', 'RESET_DESIGN', 'UPDATE_APP_SETTINGS',
+          'ADMIN_LOGIN', 'ADD_ADMIN', 'REMOVE_ADMIN'
+        ]
+        && data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 40
+        && data.targetId is string && data.targetId.size() <= 128
+        && data.ktaNumber is string && data.ktaNumber.size() <= 20
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 400
+        && data.actorUid == request.auth.uid
+        && data.actorEmail is string && data.actorEmail.size() <= 200
+        && data.createdAt == request.time;
+    }
+
+    // ---------- Connection Probe ----------
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // ---------- Authorized Central Admins ----------
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming())
+        && incoming().uid == uid
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'active']);
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    // ---------- Atomic Global KTA Counter ----------
+    match /counters/{counterId} {
+      allow get: if isAdmin() && counterId == 'kta';
+      allow list: if false;
+      allow create: if isAdmin()
+        && counterId == 'kta'
+        && isValidKtaCounter(incoming())
+        && incoming().currentNumber == 1000
+        && incoming().totalIssued == 1
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && counterId == 'kta'
+        && isValidKtaCounter(incoming())
+        && incoming().currentNumber == existing().currentNumber + 1
+        && incoming().totalIssued == existing().totalIssued + 1
+        && incoming().maxNumber == existing().maxNumber
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['currentNumber', 'totalIssued', 'lastIssuedCode', 'lastPrefix', 'updatedAt', 'updatedBy']);
+      allow delete: if false;
+    }
+
+    // ---------- Permanent Issued Numbers Ledger ----------
+    match /issuedNumbers/{sequenceId} {
+      allow get: if isAdmin() && sequenceId.matches('^[0-9]{5}$');
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && sequenceId.matches('^[0-9]{5}$')
+        && isValidIssuedNumber(incoming())
+        && incoming().issuedBy == request.auth.uid
+        && incoming().issuedAt == request.time
+        && incoming().status == 'active'
+        && existsAfter(/databases/$(database)/documents/members/$(incoming().memberId))
+        && getAfter(/databases/$(database)/documents/counters/kta).data.currentNumber == incoming().sequence
+        && getAfter(/databases/$(database)/documents/counters/kta).data.lastIssuedCode == incoming().code;
+      allow update: if isAdmin()
+        && sequenceId.matches('^[0-9]{5}$')
+        && isValidIssuedNumber(incoming())
+        && incoming().sequence == existing().sequence
+        && incoming().code == existing().code
+        && incoming().prefix == existing().prefix
+        && incoming().memberId == existing().memberId
+        && incoming().issuedBy == existing().issuedBy
+        && incoming().issuedAt == existing().issuedAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'memberName']);
+      allow delete: if false;
+    }
+
+    // ---------- Members ----------
+    match /members/{memberId} {
+      allow get: if isAdmin() && isValidId(memberId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(memberId)
+        && isValidMember(incoming())
+        && incoming().id == memberId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/counters/kta).data.currentNumber == incoming().sequence
+        && getAfter(/databases/$(database)/documents/counters/kta).data.lastIssuedCode == incoming().ktaNumber;
+      allow update: if isAdmin()
+        && isValidId(memberId)
+        && isValidMember(incoming())
+        && incoming().id == existing().id
+        && incoming().ktaNumber == existing().ktaNumber
+        && incoming().sequence == existing().sequence
+        && incoming().prefix == existing().prefix
+        && incoming().issuedDate == existing().issuedDate
+        && incoming().expiryDate == 'LIFE TIME'
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'nickname', 'position', 'contact', 'unit',
+          'photoUrl', 'photoPublicId', 'status', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(memberId);
+    }
+
+    // ---------- Settings (design & app) ----------
+    match /settings/{settingId} {
+      allow get: if isAdmin() && settingId in ['design', 'app'];
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && (
+          (settingId == 'design' && isValidDesignSettings(incoming())) ||
+          (settingId == 'app' && isValidAppSettings(incoming()))
+        )
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // ---------- Immutable Audit Logs ----------
+    match /auditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+  }
+}

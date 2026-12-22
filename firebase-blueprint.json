@@ -1,0 +1,178 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Akun Admin Pusat yang diotorisasi mengelola database anggota dan menerbitkan KTA FORKOPAS.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "createdAt", "createdBy"]
+    },
+    "KtaCounter": {
+      "title": "KtaCounter",
+      "description": "Counter global atomik untuk penomoran KTA berurutan (01000-99999) lintas seluruh prefix.",
+      "type": "object",
+      "properties": {
+        "currentNumber": { "type": "integer" },
+        "maxNumber": { "type": "integer" },
+        "totalIssued": { "type": "integer" },
+        "lastIssuedCode": { "type": "string", "maxLength": 20, "pattern": "^[A-Z0-9]{2,8}-[0-9]{5}$" },
+        "lastPrefix": { "type": "string", "maxLength": 8, "pattern": "^[A-Z0-9]{2,8}$" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["currentNumber", "maxNumber", "totalIssued", "lastIssuedCode", "lastPrefix", "updatedAt", "updatedBy"]
+    },
+    "IssuedNumber": {
+      "title": "IssuedNumber",
+      "description": "Catatan permanen seluruh nomor KTA yang pernah diterbitkan agar tidak pernah dipakai ulang.",
+      "type": "object",
+      "properties": {
+        "sequence": { "type": "integer" },
+        "code": { "type": "string", "maxLength": 20, "pattern": "^[A-Z0-9]{2,8}-[0-9]{5}$" },
+        "prefix": { "type": "string", "maxLength": 8, "pattern": "^[A-Z0-9]{2,8}$" },
+        "memberId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberName": { "type": "string", "maxLength": 120 },
+        "issuedBy": { "type": "string", "maxLength": 128 },
+        "issuedAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["active", "inactive", "deleted"] }
+      },
+      "required": ["sequence", "code", "prefix", "memberId", "memberName", "issuedBy", "issuedAt", "status"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Data resmi anggota FORKOPAS Indonesia.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ktaNumber": { "type": "string", "maxLength": 20, "pattern": "^[A-Z0-9]{2,8}-[0-9]{5}$" },
+        "sequence": { "type": "integer" },
+        "prefix": { "type": "string", "maxLength": 8, "pattern": "^[A-Z0-9]{2,8}$" },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "nickname": { "type": "string", "maxLength": 60 },
+        "position": { "type": "string", "maxLength": 80 },
+        "contact": { "type": "string", "maxLength": 40 },
+        "unit": { "type": "string", "maxLength": 100 },
+        "photoUrl": { "type": "string", "maxLength": 600 },
+        "photoPublicId": { "type": "string", "maxLength": 200 },
+        "issuedDate": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "expiryDate": { "type": "string", "enum": ["LIFE TIME"] },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ktaNumber", "sequence", "prefix", "fullName", "nickname", "position", "contact", "unit", "photoUrl", "photoPublicId", "issuedDate", "expiryDate", "status", "createdBy", "createdAt", "updatedBy", "updatedAt"]
+    },
+    "DesignSettings": {
+      "title": "DesignSettings",
+      "description": "Konfigurasi tata letak dan aset Template Designer untuk KTA depan dan belakang.",
+      "type": "object",
+      "properties": {
+        "frontBgUrl": { "type": "string", "maxLength": 600 },
+        "backBgUrl": { "type": "string", "maxLength": 600 },
+        "frontLogoUrl": { "type": "string", "maxLength": 600 },
+        "frontWordmarkUrl": { "type": "string", "maxLength": 600 },
+        "backLogoUrl": { "type": "string", "maxLength": 600 },
+        "backWordmarkUrl": { "type": "string", "maxLength": 600 },
+        "borderColor": { "type": "string", "maxLength": 16, "pattern": "^#[0-9a-fA-F]{6}$" },
+        "showWatermark": { "type": "boolean" },
+        "photoX": { "type": "number" },
+        "photoY": { "type": "number" },
+        "photoW": { "type": "number" },
+        "photoH": { "type": "number" },
+        "barcodeX": { "type": "number" },
+        "barcodeY": { "type": "number" },
+        "barcodeW": { "type": "number" },
+        "barcodeH": { "type": "number" },
+        "textX": { "type": "number" },
+        "textY": { "type": "number" },
+        "textScale": { "type": "number" },
+        "frontLogoX": { "type": "number" },
+        "frontLogoY": { "type": "number" },
+        "frontLogoSize": { "type": "number" },
+        "frontWordmarkX": { "type": "number" },
+        "frontWordmarkY": { "type": "number" },
+        "frontWordmarkW": { "type": "number" },
+        "backLogoX": { "type": "number" },
+        "backLogoY": { "type": "number" },
+        "backLogoSize": { "type": "number" },
+        "backWordmarkX": { "type": "number" },
+        "backWordmarkY": { "type": "number" },
+        "backWordmarkW": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["frontBgUrl", "backBgUrl", "frontLogoUrl", "frontWordmarkUrl", "backLogoUrl", "backWordmarkUrl", "borderColor", "showWatermark", "photoX", "photoY", "photoW", "photoH", "barcodeX", "barcodeY", "barcodeW", "barcodeH", "textX", "textY", "textScale", "frontLogoX", "frontLogoY", "frontLogoSize", "frontWordmarkX", "frontWordmarkY", "frontWordmarkW", "backLogoX", "backLogoY", "backLogoSize", "backWordmarkX", "backWordmarkY", "backWordmarkW", "updatedAt", "updatedBy"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Pengaturan organisasi, daftar prefix, ukuran cetak, dan integrasi Cloudinary unsigned upload.",
+      "type": "object",
+      "properties": {
+        "organizationName": { "type": "string", "maxLength": 80 },
+        "organizationFullName": { "type": "string", "maxLength": 160 },
+        "defaultPrefix": { "type": "string", "maxLength": 8, "pattern": "^[A-Z0-9]{2,8}$" },
+        "availablePrefixes": { "type": "array" },
+        "termsLines": { "type": "array" },
+        "secretariatLines": { "type": "array" },
+        "cardPrintPreset": { "type": "string", "enum": ["reference", "id1"] },
+        "cloudinaryCloudName": { "type": "string", "maxLength": 100 },
+        "cloudinaryUploadPreset": { "type": "string", "maxLength": 100 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["organizationName", "organizationFullName", "defaultPrefix", "availablePrefixes", "termsLines", "secretariatLines", "cardPrintPreset", "cloudinaryCloudName", "cloudinaryUploadPreset", "updatedAt", "updatedBy"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Riwayat permanen aktivitas admin pusat dan penerbitan/pencetakan KTA.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "enum": ["CREATE_MEMBER", "UPDATE_MEMBER", "DEACTIVATE_MEMBER", "ACTIVATE_MEMBER", "DELETE_MEMBER", "PRINT_CARD", "EXPORT_PNG", "EXPORT_PDF", "UPDATE_DESIGN", "RESET_DESIGN", "UPDATE_APP_SETTINGS", "ADMIN_LOGIN", "ADD_ADMIN", "REMOVE_ADMIN"] },
+        "targetType": { "type": "string", "maxLength": 40 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "ktaNumber": { "type": "string", "maxLength": 20 },
+        "description": { "type": "string", "maxLength": 400 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "targetType", "targetId", "ktaNumber", "description", "actorUid", "actorEmail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "AdminUser" },
+      "description": "Daftar Admin Pusat yang diotorisasi."
+    },
+    "/counters/{counterId}": {
+      "schema": { "$ref": "KtaCounter" },
+      "description": "Counter atomik global penomoran KTA (dokumen tunggal 'kta')."
+    },
+    "/issuedNumbers/{sequenceId}": {
+      "schema": { "$ref": "IssuedNumber" },
+      "description": "Ledger permanen seluruh nomor KTA yang sudah diterbitkan."
+    },
+    "/members/{memberId}": {
+      "schema": { "$ref": "Member" },
+      "description": "Data anggota FORKOPAS Indonesia."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "DesignSettings" },
+      "description": "Konfigurasi desain kartu ('design') dan aplikasi ('app')."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "AuditLog" },
+      "description": "Log aktivitas admin pusat dan penerbitan KTA (append-only)."
+    }
+  }
+}
