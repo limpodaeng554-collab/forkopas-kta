@@ -23,7 +23,7 @@ type AssetKey =
   | 'backBgUrl';
 
 const ASSET_SLOTS: { key: AssetKey; label: string; hint: string; maxMb: number }[] = [
-  { key: 'frontLogoUrl', label: 'Logo Bulat Depan', hint: 'Kosong = logo asli template · Upload untuk mengganti (Maks. 3 MB)', maxMb: 3 },
+  { key: 'frontLogoUrl', label: 'Logo Bulat Depan (Lambang Utama)', hint: 'Kosong = logo asli template · Upload untuk mengganti (Maks. 3 MB)', maxMb: 3 },
   { key: 'frontWordmarkUrl', label: 'Logo Tulisan Depan', hint: 'Kosong = tulisan asli template · Upload untuk mengganti (Maks. 3 MB)', maxMb: 3 },
   { key: 'backLogoUrl', label: 'Logo Bulat Belakang', hint: 'PNG transparan · Maks. 3 MB', maxMb: 3 },
   { key: 'backWordmarkUrl', label: 'Logo Tulisan Belakang', hint: 'PNG transparan · Maks. 3 MB', maxMb: 3 },
@@ -340,7 +340,7 @@ export function TemplateDesignerView({
 
               <div className="space-y-3">
                 <h3 className="text-xs font-semibold text-white pb-2 border-b border-neutral-800">
-                  Logo Bulat Depan
+                  Logo Bulat Depan (Lambang Utama)
                 </h3>
                 {sliderField('Posisi X', 'frontLogoX', 500, 980)}
                 {sliderField('Posisi Y', 'frontLogoY', 80, 520)}
