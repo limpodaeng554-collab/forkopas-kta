@@ -31,6 +31,148 @@ const ASSET_SLOTS: { key: AssetKey; label: string; hint: string; maxMb: number }
   { key: 'backBgUrl', label: 'Background Belakang', hint: 'Kosong = template bersih tanpa teks agar teks Pengaturan Aplikasi dinamis · Maks. 5 MB', maxMb: 5 },
 ];
 
+interface SliderNumberFieldProps {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  unit?: string;
+  onChange: (value: number) => void;
+}
+
+function normalizeNumericValue(raw: number, min: number, max: number, step: number): number {
+  const clamped = Math.min(max, Math.max(min, raw));
+  if (Number.isInteger(step)) {
+    return Math.round(clamped);
+  }
+  const decimals = (step.toString().split('.')[1] || '').length;
+  return Number(clamped.toFixed(Math.max(2, decimals)));
+}
+
+function SliderNumberField({
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  unit = 'px',
+  onChange,
+}: SliderNumberFieldProps) {
+  const safeValue = Number.isFinite(value)
+    ? normalizeNumericValue(value, min, max, step)
+    : min;
+
+  const [inputText, setInputText] = useState<string>(() => String(safeValue));
+  const [isFocused, setIsFocused] = useState(false);
+
+  useEffect(() => {
+    if (!isFocused) {
+      setInputText(String(safeValue));
+    }
+  }, [safeValue, isFocused]);
+
+  const handleSliderChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const parsed = parseFloat(e.target.value);
+    if (!Number.isFinite(parsed)) return;
+    const normalized = normalizeNumericValue(parsed, min, max, step);
+    setInputText(String(normalized));
+    onChange(normalized);
+  };
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    setInputText(raw);
+    if (raw.trim() === '') return;
+
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return;
+    if (parsed >= min && parsed <= max) {
+      const normalized = Number.isInteger(step)
+        ? Math.round(parsed)
+        : Number(parsed.toFixed(Math.max(2, (step.toString().split('.')[1] || '').length)));
+      onChange(normalized);
+    }
+  };
+
+  const commitInput = () => {
+    const trimmed = inputText.trim();
+    if (trimmed === '') {
+      setInputText(String(safeValue));
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      setInputText(String(safeValue));
+      return;
+    }
+    const normalized = normalizeNumericValue(parsed, min, max, step);
+    setInputText(String(normalized));
+    onChange(normalized);
+  };
+
+  const handleBlur = () => {
+    setIsFocused(false);
+    commitInput();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitInput();
+      e.currentTarget.blur();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setInputText(String(safeValue));
+      e.currentTarget.blur();
+    }
+  };
+
+  return (
+    <div>
+      <div className="flex items-center justify-between text-xs mb-1">
+        <span className="text-neutral-300">{label}</span>
+        <span className="font-mono text-[11px] text-neutral-500 tabular-nums">
+          {min}–{max}
+          {unit}
+        </span>
+      </div>
+      <div className="flex items-center gap-2.5">
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={safeValue}
+          onChange={handleSliderChange}
+          aria-label={label}
+          className="flex-1 min-w-0 accent-red-600 cursor-pointer"
+        />
+        <div className="flex items-center shrink-0 bg-neutral-950 border border-neutral-800 focus-within:border-red-600 rounded px-2 py-1 transition-colors">
+          <input
+            type="number"
+            min={min}
+            max={max}
+            step={step}
+            value={inputText}
+            onFocus={() => setIsFocused(true)}
+            onChange={handleInputChange}
+            onBlur={handleBlur}
+            onKeyDown={handleKeyDown}
+            aria-label={`${label} (input angka)`}
+            className="w-14 bg-transparent text-right font-mono text-xs text-neutral-100 tabular-nums focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+          />
+          {unit && (
+            <span className="text-[11px] font-mono text-neutral-500 ml-1 select-none">
+              {unit}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function TemplateDesignerView({
   design,
   appSettings,
@@ -48,8 +190,10 @@ export function TemplateDesignerView({
     setDraft(design);
   }, [design]);
 
-  const setNum = (key: keyof DesignSettings, value: number) => {
-    setDraft((prev) => ({ ...prev, [key]: value }));
+  const setNum = (key: keyof DesignSettings, value: number, min: number, max: number) => {
+    if (!Number.isFinite(value)) return;
+    const clamped = Math.min(max, Math.max(min, value));
+    setDraft((prev) => ({ ...prev, [key]: clamped }));
   };
 
   const handleAssetUpload = async (
@@ -129,24 +273,16 @@ export function TemplateDesignerView({
     step = 1,
     unit = 'px'
   ) => (
-    <div>
-      <div className="flex items-center justify-between text-xs mb-1">
-        <span className="text-neutral-300">{label}</span>
-        <span className="font-mono text-neutral-400 tabular-nums">
-          {Number(draft[key])}
-          {unit}
-        </span>
-      </div>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={Number(draft[key])}
-        onChange={(e) => setNum(key, parseFloat(e.target.value))}
-        className="w-full accent-red-600 cursor-pointer"
-      />
-    </div>
+    <SliderNumberField
+      key={key}
+      label={label}
+      value={Number(draft[key])}
+      min={min}
+      max={max}
+      step={step}
+      unit={unit}
+      onChange={(val) => setNum(key, val, min, max)}
+    />
   );
 
   return (
