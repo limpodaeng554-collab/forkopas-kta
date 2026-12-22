@@ -53,23 +53,64 @@ async function checkAdminAuthorization(user: User): Promise<AdminCheckResult> {
         reason: `UID akun (${user.uid}) belum didaftarkan di koleksi Firestore /admins/${user.uid}. Hubungi pemilik proyek Firebase untuk mengotorisasi UID ini.`,
       };
     }
-    const data = adminSnap.data() as {
-      uid?: string;
-      email?: string;
-      role?: string;
-      active?: boolean;
-    };
-    if (
-      data.active === true &&
-      data.role === 'super_admin' &&
-      data.uid === user.uid &&
-      (data.email || '').trim().toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
-    ) {
+    const data = adminSnap.data() as Record<string, unknown>;
+    const mismatches: string[] = [];
+
+    if (data.active !== true) {
+      if (data.active === undefined) {
+        mismatches.push('active (field tidak ditemukan)');
+      } else if (typeof data.active !== 'boolean') {
+        mismatches.push('active (tipe bukan boolean)');
+      } else {
+        mismatches.push('active (bernilai false)');
+      }
+    }
+
+    if (data.role !== 'super_admin') {
+      if (data.role === undefined) {
+        mismatches.push('role (field tidak ditemukan)');
+      } else if (typeof data.role !== 'string') {
+        mismatches.push('role (tipe bukan string)');
+      } else if (data.role.trim() === 'super_admin') {
+        mismatches.push('role (mengandung spasi di awal/akhir)');
+      } else if (data.role.trim().toLowerCase() === 'super_admin') {
+        mismatches.push('role (huruf besar/kecil tidak sesuai)');
+      } else {
+        mismatches.push('role (nilai tidak sesuai)');
+      }
+    }
+
+    if (data.uid !== user.uid) {
+      if (data.uid === undefined) {
+        mismatches.push('uid (field tidak ditemukan)');
+      } else if (typeof data.uid !== 'string') {
+        mismatches.push('uid (tipe bukan string)');
+      } else if (data.uid.trim() === user.uid) {
+        mismatches.push('uid (mengandung spasi di awal/akhir)');
+      } else {
+        mismatches.push('uid (nilai tidak cocok dengan UID login)');
+      }
+    }
+
+    const emailMatches =
+      typeof data.email === 'string' &&
+      data.email.trim().toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+    if (!emailMatches) {
+      if (data.email === undefined) {
+        mismatches.push('email (field tidak ditemukan)');
+      } else if (typeof data.email !== 'string') {
+        mismatches.push('email (tipe bukan string)');
+      } else {
+        mismatches.push('email (nilai tidak cocok dengan email Admin Pusat)');
+      }
+    }
+
+    if (mismatches.length === 0) {
       return { allowed: true };
     }
     return {
       allowed: false,
-      reason: `Dokumen otorisasi /admins/${user.uid} tidak aktif atau tidak sesuai dengan akun Admin Pusat.`,
+      reason: `Dokumen otorisasi /admins/${user.uid} tidak sesuai pada field: ${mismatches.join('; ')}.`,
     };
   } catch {
     return {
