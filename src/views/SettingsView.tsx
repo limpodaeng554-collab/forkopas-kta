@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Save, Plus, X, ShieldCheck, Cloud } from 'lucide-react';
+import { KtaCanvasPreview } from '../components/KtaCanvasPreview';
 import { CARD_DIMENSIONS_MM, isValidPrefixFormat } from '../lib/defaults';
-import type { AdminUser, AppSettings, CardPrintPreset } from '../types';
+import type { AdminUser, AppSettings, CardPrintPreset, DesignSettings } from '../types';
 
 interface SettingsViewProps {
   appSettings: AppSettings;
+  design: DesignSettings;
   admins: AdminUser[];
   currentUid: string;
   onSaveAppSettings: (next: AppSettings) => Promise<void>;
@@ -15,11 +17,9 @@ interface SettingsViewProps {
 
 export function SettingsView({
   appSettings,
+  design,
   admins,
-  currentUid,
   onSaveAppSettings,
-  onAddAdmin,
-  onToggleAdmin,
   onNotify,
 }: SettingsViewProps) {
   const [draft, setDraft] = useState<AppSettings>(appSettings);
@@ -28,11 +28,55 @@ export function SettingsView({
   const [newPrefix, setNewPrefix] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const settingsSyncKey = useMemo(
+    () =>
+      JSON.stringify({
+        organizationName: appSettings.organizationName,
+        organizationFullName: appSettings.organizationFullName,
+        defaultPrefix: appSettings.defaultPrefix,
+        availablePrefixes: appSettings.availablePrefixes,
+        termsLines: appSettings.termsLines,
+        secretariatLines: appSettings.secretariatLines,
+        cardPrintPreset: appSettings.cardPrintPreset,
+        cloudinaryCloudName: appSettings.cloudinaryCloudName,
+        cloudinaryUploadPreset: appSettings.cloudinaryUploadPreset,
+      }),
+    [appSettings]
+  );
+
   useEffect(() => {
     setDraft(appSettings);
     setTermsText(appSettings.termsLines.join('\n'));
     setSecretariatText(appSettings.secretariatLines.join('\n'));
-  }, [appSettings]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsSyncKey]);
+
+  const parsedTermsLines = useMemo(
+    () =>
+      termsText
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean),
+    [termsText]
+  );
+
+  const parsedSecretariatLines = useMemo(
+    () =>
+      secretariatText
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean),
+    [secretariatText]
+  );
+
+  const previewAppSettings: AppSettings = useMemo(
+    () => ({
+      ...draft,
+      termsLines: parsedTermsLines,
+      secretariatLines: parsedSecretariatLines,
+    }),
+    [draft, parsedTermsLines, parsedSecretariatLines]
+  );
 
   const handleAddPrefix = () => {
     const clean = newPrefix.trim().toUpperCase();
@@ -68,18 +112,28 @@ export function SettingsView({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (parsedTermsLines.length === 0) {
+      onNotify('error', 'Minimal satu baris ketentuan kepemilikan kartu wajib diisi.');
+      return;
+    }
+    if (parsedTermsLines.length > 6) {
+      onNotify('error', 'Ketentuan kepemilikan kartu maksimal 6 baris.');
+      return;
+    }
+    if (parsedSecretariatLines.length === 0) {
+      onNotify('error', 'Minimal satu baris alamat sekretariat pusat wajib diisi.');
+      return;
+    }
+    if (parsedSecretariatLines.length > 12) {
+      onNotify('error', 'Alamat sekretariat pusat maksimal 12 baris.');
+      return;
+    }
     setSaving(true);
     try {
       await onSaveAppSettings({
         ...draft,
-        termsLines: termsText
-          .split('\n')
-          .map((l) => l.trim())
-          .filter(Boolean),
-        secretariatLines: secretariatText
-          .split('\n')
-          .map((l) => l.trim())
-          .filter(Boolean),
+        termsLines: parsedTermsLines,
+        secretariatLines: parsedSecretariatLines,
       });
     } finally {
       setSaving(false);
@@ -150,9 +204,18 @@ export function SettingsView({
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-                Ketentuan Kepemilikan Kartu (satu baris per poin)
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-medium text-neutral-300">
+                  Ketentuan Kepemilikan Kartu (satu baris per poin)
+                </label>
+                <span
+                  className={`text-[11px] font-mono tabular-nums ${
+                    parsedTermsLines.length > 6 ? 'text-red-400' : 'text-neutral-500'
+                  }`}
+                >
+                  {parsedTermsLines.length}/6 baris
+                </span>
+              </div>
               <textarea
                 rows={4}
                 value={termsText}
@@ -162,9 +225,18 @@ export function SettingsView({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-                Alamat Sekretariat Pusat (satu baris per entri)
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-medium text-neutral-300">
+                  Alamat Sekretariat Pusat (satu baris per entri)
+                </label>
+                <span
+                  className={`text-[11px] font-mono tabular-nums ${
+                    parsedSecretariatLines.length > 12 ? 'text-red-400' : 'text-neutral-500'
+                  }`}
+                >
+                  {parsedSecretariatLines.length}/12 baris
+                </span>
+              </div>
               <textarea
                 rows={6}
                 value={secretariatText}
@@ -172,6 +244,43 @@ export function SettingsView({
                 className="w-full bg-neutral-950 border border-neutral-800 focus:border-red-600 focus:outline-none rounded-md px-3 py-2.5 text-xs text-white leading-relaxed"
               />
             </div>
+          </div>
+
+          <div className="pt-2 border-t border-neutral-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium text-neutral-300">
+                Preview Langsung KTA Belakang
+              </p>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-green-700 hover:bg-green-600 disabled:opacity-60 text-white text-xs font-medium rounded-md transition-colors cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {saving ? 'Menyimpan...' : 'Simpan Pengaturan Aplikasi'}
+              </button>
+            </div>
+            <div className="max-w-2xl">
+              <KtaCanvasPreview
+                side="back"
+                input={{
+                  member: {
+                    ktaNumber: 'BGR-01000',
+                    fullName: 'CONTOH ANGGOTA',
+                    nickname: '',
+                    position: 'MEMBER',
+                    contact: '-',
+                    unit: '-',
+                    photoUrl: '',
+                  },
+                  design,
+                  appSettings: previewAppSettings,
+                }}
+              />
+            </div>
+            <p className="text-[11px] text-neutral-500">
+              Preview langsung mengikuti teks di atas. Klik <strong className="text-neutral-300">Simpan Pengaturan Aplikasi</strong> agar perubahan tersimpan ke Firestore dan diterapkan ke seluruh halaman, PNG, PDF, dan cetak.
+            </p>
           </div>
         </section>
 

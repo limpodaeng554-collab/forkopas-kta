@@ -475,9 +475,9 @@ export async function renderBackCard(
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, W, H);
 
-  const backBgSrc = design.backBgUrl || assetPath(DEFAULT_ASSET_PATHS.backBg);
-  const logoSrc = design.backLogoUrl || assetPath(DEFAULT_ASSET_PATHS.logo);
-  const wordmarkSrc = design.backWordmarkUrl || assetPath(DEFAULT_ASSET_PATHS.backWordmark);
+  const backBgSrc = design.backBgUrl.trim() || assetPath(DEFAULT_ASSET_PATHS.backBg);
+  const logoSrc = design.backLogoUrl.trim() || assetPath(DEFAULT_ASSET_PATHS.logo);
+  const wordmarkSrc = design.backWordmarkUrl.trim() || assetPath(DEFAULT_ASSET_PATHS.backWordmark);
 
   const [bgImg, logoImg, wordmarkImg] = await Promise.all([
     loadImage(backBgSrc),
@@ -573,36 +573,64 @@ export async function renderBackCard(
   ctx.stroke();
   ctx.restore();
 
-  // Top-left 3 ownership rules
-  ctx.save();
-  ctx.fillStyle = '#0f170c';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.font = '500 28px "Plus Jakarta Sans", sans-serif';
-  let ry = 76;
-  appSettings.termsLines.slice(0, 6).forEach((line) => {
-    ctx.fillText(line, 74, ry, W - 140);
-    ry += 32;
-  });
-  ctx.restore();
+  // Top-left ownership rules (dynamically from App Settings; auto-fits cleanly above the center logo)
+  const termsLines = (Array.isArray(appSettings.termsLines) ? appSettings.termsLines : [])
+    .map((line) => String(line ?? '').trim())
+    .filter(Boolean)
+    .slice(0, 6);
+
+  if (termsLines.length > 0) {
+    ctx.save();
+    ctx.fillStyle = '#0f170c';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    const termsStartY = termsLines.length <= 3 ? 76 : 52;
+    const termsBottomLimit = Math.max(termsStartY + 52, design.backLogoY - 10);
+    const termsLineStep =
+      termsLines.length <= 3
+        ? 32
+        : Math.max(16, Math.floor((termsBottomLimit - termsStartY) / termsLines.length));
+    const termsFontBase = termsLines.length <= 3 ? 28 : Math.max(13, Math.min(25, termsLineStep - 3));
+    const termsMaxWidth = W - 148;
+    let ry = termsStartY;
+    termsLines.forEach((line) => {
+      const fittedSize = fitFontText(
+        ctx,
+        line,
+        termsMaxWidth,
+        termsFontBase,
+        13,
+        '500',
+        '"Plus Jakarta Sans", sans-serif'
+      );
+      ctx.font = `500 ${fittedSize}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillText(line, 74, ry, termsMaxWidth);
+      ry += termsLineStep;
+    });
+    ctx.restore();
+  }
 
   // Center circular FORKOPAS logo
   if (logoImg) {
     ctx.drawImage(logoImg, design.backLogoX, design.backLogoY, design.backLogoSize, design.backLogoSize);
   }
 
-  // Wordmark below logo
+  // Wordmark / Organization short name below logo
   const bwx = design.backWordmarkX;
   const bwy = design.backWordmarkY;
   const bww = design.backWordmarkW;
-  if (wordmarkImg && !design.backWordmarkUrl && appSettings.organizationName !== 'FORKOPAS INDONESIA') {
+  const orgNameText = (appSettings.organizationName || 'FORKOPAS INDONESIA').trim().toUpperCase();
+  const isDefaultOrgName = orgNameText === 'FORKOPAS INDONESIA';
+  let wordmarkBottomY = bwy + 40;
+
+  if (!design.backWordmarkUrl && (!isDefaultOrgName || !wordmarkImg)) {
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     const wSize = fitFontText(
       ctx,
-      appSettings.organizationName.toUpperCase(),
-      bww + 120,
+      orgNameText,
+      Math.max(bww + 160, W - 200),
       40,
       20,
       '700',
@@ -610,41 +638,70 @@ export async function renderBackCard(
     );
     ctx.font = `700 ${wSize}px "Stardos Stencil", serif`;
     ctx.fillStyle = '#111111';
-    ctx.fillText(appSettings.organizationName.toUpperCase(), bwx + bww / 2, bwy);
+    ctx.fillText(orgNameText, bwx + bww / 2, bwy);
+    wordmarkBottomY = bwy + wSize + 6;
     ctx.restore();
   } else if (wordmarkImg) {
     const aspect = wordmarkImg.height / wordmarkImg.width;
     const bwh = Math.round(bww * aspect);
     ctx.drawImage(wordmarkImg, bwx, bwy, bww, bwh);
+    wordmarkBottomY = bwy + bwh + 8;
   }
 
   // Organization full subtitle
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'top';
-  const fullName = appSettings.organizationFullName.toUpperCase();
-  const subSize = fitFontText(ctx, fullName, W - 140, 22, 13, '500', 'Georgia, serif');
-  ctx.font = `500 ${subSize}px Georgia, serif`;
-  ctx.fillStyle = '#1a1a1a';
-  ctx.fillText(fullName, W / 2, bwy + 46);
-  ctx.restore();
+  const fullName = (
+    appSettings.organizationFullName || 'FORUM KOMUNIKASI OPERATOR AIRSOFT SPRING INDONESIA'
+  )
+    .trim()
+    .toUpperCase();
+  const subtitleY = Math.max(bwy + 46, wordmarkBottomY);
+  let subtitleBottomY = subtitleY + 24;
+  if (fullName) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    const subSize = fitFontText(ctx, fullName, W - 140, 22, 13, '500', 'Georgia, serif');
+    ctx.font = `500 ${subSize}px Georgia, serif`;
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillText(fullName, W / 2, subtitleY);
+    subtitleBottomY = subtitleY + subSize + 10;
+    ctx.restore();
+  }
 
-  // Secretariat Pusat address block bottom-left
-  ctx.save();
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillStyle = '#111111';
-  let sy = 468;
-  appSettings.secretariatLines.slice(0, 12).forEach((line, idx) => {
-    if (idx === 0) {
-      ctx.font = '700 22px Georgia, serif';
-    } else {
-      ctx.font = '400 21px Georgia, serif';
-    }
-    ctx.fillText(line, 76, sy, W - 150);
-    sy += 24;
-  });
-  ctx.restore();
+  // Secretariat Pusat address block bottom-left (dynamically from App Settings; stays inside green border)
+  const secretariatLines = (Array.isArray(appSettings.secretariatLines) ? appSettings.secretariatLines : [])
+    .map((line) => String(line ?? '').trim())
+    .filter(Boolean)
+    .slice(0, 12);
+
+  if (secretariatLines.length > 0) {
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#111111';
+    const startY = Math.max(464, subtitleBottomY);
+    const bottomLimit = 626;
+    const availableH = Math.max(80, bottomLimit - startY);
+    const lineStep =
+      secretariatLines.length <= 7
+        ? Math.min(23, Math.floor(availableH / Math.max(1, secretariatLines.length)))
+        : Math.max(13, Math.floor(availableH / secretariatLines.length));
+    const bodyBaseSize =
+      secretariatLines.length <= 7 ? 20 : Math.max(11, Math.min(19, lineStep - 2));
+    const titleBaseSize = bodyBaseSize + 1;
+    const maxLineW = W - 152;
+
+    let sy = startY;
+    secretariatLines.forEach((line, idx) => {
+      const weight = idx === 0 ? '700' : '400';
+      const baseSize = idx === 0 ? titleBaseSize : bodyBaseSize;
+      const fittedSize = fitFontText(ctx, line, maxLineW, baseSize, 10, weight, 'Georgia, serif');
+      ctx.font = `${weight} ${fittedSize}px Georgia, serif`;
+      ctx.fillText(line, 76, sy, maxLineW);
+      sy += lineStep;
+    });
+    ctx.restore();
+  }
 
   ctx.restore();
 }

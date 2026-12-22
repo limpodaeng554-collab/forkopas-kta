@@ -4,6 +4,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   runTransaction,
@@ -472,17 +473,72 @@ export async function fetchAuditLogs(maxRows = 150): Promise<AuditLog[]> {
   }
 }
 
+function normalizeLines(value: unknown, fallback: string[], maxLen: number): string[] {
+  let raw: string[] = [];
+  if (Array.isArray(value)) {
+    raw = value.map((item) => String(item ?? '').trim()).filter(Boolean);
+  } else if (typeof value === 'string' && value.trim()) {
+    raw = value
+      .split('\n')
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return raw.length > 0 ? raw.slice(0, maxLen) : [...fallback];
+}
+
+function normalizeDesignSettings(data?: Partial<DesignSettings> | null): DesignSettings {
+  if (!data) return { ...DEFAULT_DESIGN_SETTINGS };
+  return {
+    ...DEFAULT_DESIGN_SETTINGS,
+    ...data,
+  };
+}
+
+function normalizeAppSettings(data?: Partial<AppSettings> | null): AppSettings {
+  if (!data) return { ...DEFAULT_APP_SETTINGS };
+  return {
+    ...DEFAULT_APP_SETTINGS,
+    ...data,
+    organizationName:
+      typeof data.organizationName === 'string' && data.organizationName.trim()
+        ? data.organizationName.trim()
+        : DEFAULT_APP_SETTINGS.organizationName,
+    organizationFullName:
+      typeof data.organizationFullName === 'string' && data.organizationFullName.trim()
+        ? data.organizationFullName.trim()
+        : DEFAULT_APP_SETTINGS.organizationFullName,
+    availablePrefixes:
+      Array.isArray(data.availablePrefixes) && data.availablePrefixes.length > 0
+        ? data.availablePrefixes
+        : [...DEFAULT_APP_SETTINGS.availablePrefixes],
+    termsLines: normalizeLines(data.termsLines, DEFAULT_APP_SETTINGS.termsLines, 6),
+    secretariatLines: normalizeLines(data.secretariatLines, DEFAULT_APP_SETTINGS.secretariatLines, 12),
+  };
+}
+
 export async function fetchDesignSettings(): Promise<DesignSettings> {
   try {
     const snap = await getDoc(doc(db, 'settings', 'design'));
     if (!snap.exists()) return { ...DEFAULT_DESIGN_SETTINGS };
-    return {
-      ...DEFAULT_DESIGN_SETTINGS,
-      ...(snap.data() as Partial<DesignSettings>),
-    };
+    return normalizeDesignSettings(snap.data() as Partial<DesignSettings>);
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, 'settings/design');
   }
+}
+
+export function subscribeDesignSettings(
+  onNext: (settings: DesignSettings) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  return onSnapshot(
+    doc(db, 'settings', 'design'),
+    (snap) => {
+      onNext(snap.exists() ? normalizeDesignSettings(snap.data() as Partial<DesignSettings>) : { ...DEFAULT_DESIGN_SETTINGS });
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
 }
 
 export async function saveDesignSettings(
@@ -548,26 +604,25 @@ export async function fetchAppSettings(): Promise<AppSettings> {
   try {
     const snap = await getDoc(doc(db, 'settings', 'app'));
     if (!snap.exists()) return { ...DEFAULT_APP_SETTINGS };
-    const data = snap.data() as Partial<AppSettings>;
-    return {
-      ...DEFAULT_APP_SETTINGS,
-      ...data,
-      availablePrefixes:
-        Array.isArray(data.availablePrefixes) && data.availablePrefixes.length > 0
-          ? data.availablePrefixes
-          : DEFAULT_APP_SETTINGS.availablePrefixes,
-      termsLines:
-        Array.isArray(data.termsLines) && data.termsLines.length > 0
-          ? data.termsLines
-          : DEFAULT_APP_SETTINGS.termsLines,
-      secretariatLines:
-        Array.isArray(data.secretariatLines) && data.secretariatLines.length > 0
-          ? data.secretariatLines
-          : DEFAULT_APP_SETTINGS.secretariatLines,
-    };
+    return normalizeAppSettings(snap.data() as Partial<AppSettings>);
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, 'settings/app');
   }
+}
+
+export function subscribeAppSettings(
+  onNext: (settings: AppSettings) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  return onSnapshot(
+    doc(db, 'settings', 'app'),
+    (snap) => {
+      onNext(snap.exists() ? normalizeAppSettings(snap.data() as Partial<AppSettings>) : { ...DEFAULT_APP_SETTINGS });
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
 }
 
 export async function saveAppSettings(settings: AppSettings): Promise<AppSettings> {
@@ -590,18 +645,22 @@ export async function saveAppSettings(settings: AppSettings): Promise<AppSetting
 
   const termsLines = settings.termsLines
     .map((l) => l.trim().slice(0, 180))
-    .filter(Boolean)
-    .slice(0, 6);
+    .filter(Boolean);
   const secretariatLines = settings.secretariatLines
     .map((l) => l.trim().slice(0, 180))
-    .filter(Boolean)
-    .slice(0, 12);
+    .filter(Boolean);
 
   if (termsLines.length === 0) {
     throw new Error('Minimal satu baris ketentuan kepemilikan kartu wajib diisi.');
   }
+  if (termsLines.length > 6) {
+    throw new Error('Ketentuan kepemilikan kartu maksimal 6 baris.');
+  }
   if (secretariatLines.length === 0) {
     throw new Error('Minimal satu baris alamat sekretariat wajib diisi.');
+  }
+  if (secretariatLines.length > 12) {
+    throw new Error('Alamat sekretariat pusat maksimal 12 baris.');
   }
 
   const payload = {

@@ -43,6 +43,8 @@ import {
   saveAppSettings,
   saveDesignSettings,
   setMemberStatus,
+  subscribeAppSettings,
+  subscribeDesignSettings,
   toggleAdminActive,
   updateMemberData,
   upsertAdminUser,
@@ -140,6 +142,23 @@ function AdminShell() {
       void refreshAll();
     }
   }, [authReady, isAuthorizedAdmin, user, refreshAll]);
+
+  // Keep appSettings and design synchronized with Firestore in real time
+  useEffect(() => {
+    if (!authReady || !isAuthorizedAdmin || !user) return;
+    const unsubApp = subscribeAppSettings(
+      (nextApp) => setAppSettings(nextApp),
+      (err) => console.error('Realtime settings/app sync error:', err)
+    );
+    const unsubDesign = subscribeDesignSettings(
+      (nextDesign) => setDesign(nextDesign),
+      (err) => console.error('Realtime settings/design sync error:', err)
+    );
+    return () => {
+      unsubApp();
+      unsubDesign();
+    };
+  }, [authReady, isAuthorizedAdmin, user]);
 
   const navigate = (next: NavSection) => {
     if (next !== 'add-member') {
@@ -512,6 +531,7 @@ function AdminShell() {
           {section === 'settings' && (
             <SettingsView
               appSettings={appSettings}
+              design={design}
               admins={admins}
               currentUid={user.uid}
               onSaveAppSettings={handleSaveAppSettings}

@@ -28,7 +28,7 @@ const ASSET_SLOTS: { key: AssetKey; label: string; hint: string; maxMb: number }
   { key: 'backLogoUrl', label: 'Logo Bulat Belakang', hint: 'PNG transparan · Maks. 3 MB', maxMb: 3 },
   { key: 'backWordmarkUrl', label: 'Logo Tulisan Belakang', hint: 'PNG transparan · Maks. 3 MB', maxMb: 3 },
   { key: 'frontBgUrl', label: 'Background Depan', hint: 'Kosong = template asli FORKOPAS · 1125×675 px (Maks. 5 MB)', maxMb: 5 },
-  { key: 'backBgUrl', label: 'Background Belakang', hint: 'JPG/PNG/WebP 1125×675 px · Maks. 5 MB', maxMb: 5 },
+  { key: 'backBgUrl', label: 'Background Belakang', hint: 'Kosong = template bersih tanpa teks agar teks Pengaturan Aplikasi dinamis · Maks. 5 MB', maxMb: 5 },
 ];
 
 export function TemplateDesignerView({
