@@ -26,22 +26,56 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-async function checkAdminAuthorization(user: User): Promise<boolean> {
-  if (
-    user.emailVerified &&
-    user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
-  ) {
-    return true;
+interface AdminCheckResult {
+  allowed: boolean;
+  reason?: string;
+}
+
+async function checkAdminAuthorization(user: User): Promise<AdminCheckResult> {
+  const email = (user.email || '').trim().toLowerCase();
+  if (email !== BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
+    return {
+      allowed: false,
+      reason: 'Hanya akun Admin Pusat cepotlebay41@gmail.com yang diizinkan mengakses sistem ini.',
+    };
+  }
+  if (!user.emailVerified) {
+    return {
+      allowed: false,
+      reason: 'Email cepotlebay41@gmail.com belum terverifikasi. Verifikasi email terlebih dahulu di Firebase Authentication.',
+    };
   }
   try {
     const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-    if (adminSnap.exists()) {
-      const data = adminSnap.data() as { active?: boolean };
-      return data.active === true;
+    if (!adminSnap.exists()) {
+      return {
+        allowed: false,
+        reason: `UID akun (${user.uid}) belum didaftarkan di koleksi Firestore /admins/${user.uid}. Hubungi pemilik proyek Firebase untuk mengotorisasi UID ini.`,
+      };
     }
-    return false;
+    const data = adminSnap.data() as {
+      uid?: string;
+      email?: string;
+      role?: string;
+      active?: boolean;
+    };
+    if (
+      data.active === true &&
+      data.role === 'super_admin' &&
+      data.uid === user.uid &&
+      (data.email || '').trim().toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
+    ) {
+      return { allowed: true };
+    }
+    return {
+      allowed: false,
+      reason: `Dokumen otorisasi /admins/${user.uid} tidak aktif atau tidak sesuai dengan akun Admin Pusat.`,
+    };
   } catch {
-    return false;
+    return {
+      allowed: false,
+      reason: `Gagal memverifikasi otorisasi UID (${user.uid}) di Firestore. Pastikan rules terbaru aktif dan dokumen /admins/${user.uid} sudah dibuat.`,
+    };
   }
 }
 
@@ -61,10 +95,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      const allowed = await checkAdminAuthorization(nextUser);
-      if (!allowed) {
+      const check = await checkAdminAuthorization(nextUser);
+      if (!check.allowed) {
         setAuthError(
-          'Akun ini tidak terdaftar sebagai Admin Pusat FORKOPAS. Akses ditolak.'
+          check.reason ||
+            'Akun ini tidak terdaftar sebagai Admin Pusat FORKOPAS. Akses ditolak.'
         );
         setIsAuthorizedAdmin(false);
         setUser(null);
@@ -90,11 +125,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
-      const allowed = await checkAdminAuthorization(cred.user);
-      if (!allowed) {
+      const check = await checkAdminAuthorization(cred.user);
+      if (!check.allowed) {
         await firebaseSignOut(auth);
         throw new Error(
-          'Akun ini belum diotorisasi sebagai Admin Pusat di database /admins/{uid}.'
+          check.reason ||
+            'Akun ini belum diotorisasi sebagai Admin Pusat di database /admins/{uid}.'
         );
       }
       void logAuditEvent({
@@ -128,11 +164,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
-      const allowed = await checkAdminAuthorization(cred.user);
-      if (!allowed) {
+      const check = await checkAdminAuthorization(cred.user);
+      if (!check.allowed) {
         await firebaseSignOut(auth);
         throw new Error(
-          'Akun Google ini tidak terdaftar sebagai Admin Pusat FORKOPAS.'
+          check.reason ||
+            'Akun Google ini tidak terdaftar sebagai Admin Pusat FORKOPAS.'
         );
       }
       void logAuditEvent({

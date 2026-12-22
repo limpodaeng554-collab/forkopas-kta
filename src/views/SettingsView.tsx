@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Save, Plus, X, ShieldCheck, Cloud, Power } from 'lucide-react';
+import { Save, Plus, X, ShieldCheck, Cloud } from 'lucide-react';
 import { CARD_DIMENSIONS_MM, isValidPrefixFormat } from '../lib/defaults';
 import type { AdminUser, AppSettings, CardPrintPreset } from '../types';
 
@@ -27,11 +27,6 @@ export function SettingsView({
   const [secretariatText, setSecretariatText] = useState(appSettings.secretariatLines.join('\n'));
   const [newPrefix, setNewPrefix] = useState('');
   const [saving, setSaving] = useState(false);
-
-  const [adminUid, setAdminUid] = useState('');
-  const [adminEmail, setAdminEmail] = useState('');
-  const [adminName, setAdminName] = useState('');
-  const [addingAdmin, setAddingAdmin] = useState(false);
 
   useEffect(() => {
     setDraft(appSettings);
@@ -88,19 +83,6 @@ export function SettingsView({
       });
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleCreateAdmin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAddingAdmin(true);
-    try {
-      await onAddAdmin({ uid: adminUid, email: adminEmail, displayName: adminName });
-      setAdminUid('');
-      setAdminEmail('');
-      setAdminName('');
-    } finally {
-      setAddingAdmin(false);
     }
   };
 
@@ -314,69 +296,23 @@ export function SettingsView({
         </section>
       </form>
 
-      {/* Central Admin Management */}
-      <section className="bg-neutral-900 border border-neutral-800 rounded-lg p-6 space-y-5">
+      {/* Central Admin Info (Single Admin Pusat managed via Firebase Console) */}
+      <section className="bg-neutral-900 border border-neutral-800 rounded-lg p-6 space-y-4">
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-5 h-5 text-green-500" />
           <h2 className="font-display text-xl font-bold text-white tracking-wide">
-            Pengelolaan Akun Admin Pusat
+            Akun Admin Pusat (Tunggal)
           </h2>
         </div>
 
         <p className="text-xs text-neutral-400 leading-relaxed">
-          Tidak tersedia pendaftaran publik. Untuk menambahkan Admin Pusat baru: buat pengguna di{' '}
-          <strong className="text-neutral-200">Firebase Console → Authentication → Users</strong>{' '}
-          (aktifkan juga metode Email/Password bila perlu), lalu daftarkan UID pengguna tersebut di formulir di bawah ini. Password tidak pernah disimpan di Firestore.
+          Sistem dibatasi untuk <strong className="text-neutral-200">satu akun Admin Pusat</strong> (<span className="font-mono text-neutral-200">cepotlebay41@gmail.com</span>) dengan email terverifikasi dan UID terdaftar di koleksi Firestore <span className="font-mono text-neutral-200">/admins/{'{uid}'}</span>. Tidak tersedia pendaftaran atau penambahan admin dari antarmuka web — seluruh perubahan otorisasi admin dikunci hanya melalui <strong className="text-neutral-200">Firebase Console</strong>.
         </p>
-
-        <form onSubmit={handleCreateAdmin} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-          <div>
-            <label className="block text-xs text-neutral-300 mb-1">Firebase Auth UID</label>
-            <input
-              type="text"
-              required
-              value={adminUid}
-              onChange={(e) => setAdminUid(e.target.value)}
-              placeholder="UID dari Firebase Auth"
-              className="w-full bg-neutral-950 border border-neutral-800 focus:border-red-600 focus:outline-none rounded-md px-3 py-2 text-xs font-mono text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-neutral-300 mb-1">Email Admin</label>
-            <input
-              type="email"
-              required
-              value={adminEmail}
-              onChange={(e) => setAdminEmail(e.target.value)}
-              placeholder="admin@forkopas.id"
-              className="w-full bg-neutral-950 border border-neutral-800 focus:border-red-600 focus:outline-none rounded-md px-3 py-2 text-xs text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-neutral-300 mb-1">Nama Tampilan</label>
-            <input
-              type="text"
-              required
-              value={adminName}
-              onChange={(e) => setAdminName(e.target.value)}
-              placeholder="Admin Pusat"
-              className="w-full bg-neutral-950 border border-neutral-800 focus:border-red-600 focus:outline-none rounded-md px-3 py-2 text-xs text-white"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={addingAdmin}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-medium rounded-md cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            {addingAdmin ? 'Menyimpan...' : 'Otorisasi Admin'}
-          </button>
-        </form>
 
         <div className="border-t border-neutral-800 pt-4">
           {admins.length === 0 ? (
             <p className="text-xs text-neutral-500">
-              Saat ini hanya Admin Pusat utama (pemilik proyek) yang terotorisasi otomatis.
+              Belum ada dokumen otorisasi pada koleksi /admins.
             </p>
           ) : (
             <div className="divide-y divide-neutral-800">
@@ -389,23 +325,11 @@ export function SettingsView({
                     </p>
                     <p className="text-xs font-mono text-neutral-500">UID: {adm.uid}</p>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={`text-xs font-medium ${adm.active ? 'text-green-400' : 'text-neutral-500'}`}
-                    >
-                      {adm.active ? 'Aktif' : 'Nonaktif'}
-                    </span>
-                    {adm.uid !== currentUid && (
-                      <button
-                        type="button"
-                        onClick={() => onToggleAdmin(adm, !adm.active)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-neutral-800 hover:bg-neutral-700 text-neutral-200 rounded cursor-pointer"
-                      >
-                        <Power className="w-3.5 h-3.5" />
-                        {adm.active ? 'Nonaktifkan' : 'Aktifkan'}
-                      </button>
-                    )}
-                  </div>
+                  <span
+                    className={`text-xs font-medium ${adm.active ? 'text-green-400' : 'text-neutral-500'}`}
+                  >
+                    {adm.active ? 'Aktif' : 'Nonaktif'}
+                  </span>
                 </div>
               ))}
             </div>

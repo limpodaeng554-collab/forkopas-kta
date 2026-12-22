@@ -23,18 +23,19 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    function isBootstrapOwner() {
+    function isAuthorizedAdminEmail() {
       return isSignedIn()
         && request.auth.token.email_verified == true
-        && request.auth.token.email == 'limpodaeng554@gmail.com';
+        && request.auth.token.email == 'cepotlebay41@gmail.com';
     }
 
     function isAdmin() {
-      return isBootstrapOwner() || (
-        isSignedIn()
+      return isAuthorizedAdminEmail()
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
         && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
-      );
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin'
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.uid == request.auth.uid
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.email == 'cepotlebay41@gmail.com';
     }
 
     function isValidPrefix(p) {
@@ -241,20 +242,12 @@ service cloud.firestore {
       allow get: if isSignedIn();
     }
 
-    // ---------- Authorized Central Admins ----------
+    // ---------- Authorized Central Admin (Single Admin Pusat) ----------
     match /admins/{uid} {
-      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
       allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming())
-        && incoming().uid == uid
-        && incoming().createdBy == request.auth.uid
-        && incoming().createdAt == request.time;
-      allow update: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming())
-        && incoming().uid == existing().uid
-        && incoming().createdAt == existing().createdAt
-        && incoming().createdBy == existing().createdBy
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'active']);
-      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+      // Pengelolaan akun Admin Pusat hanya melalui Firebase Console (tidak ada pendaftaran / perubahan admin dari client)
+      allow create, update, delete: if false;
     }
 
     // ---------- Atomic Global KTA Counter ----------

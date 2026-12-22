@@ -6,7 +6,7 @@ export const CARD_HEIGHT = 675;
 export const FIRST_KTA_NUMBER = 1000;
 export const MAX_KTA_NUMBER = 99999;
 
-export const BOOTSTRAP_ADMIN_EMAIL = 'limpodaeng554@gmail.com';
+export const BOOTSTRAP_ADMIN_EMAIL = 'cepotlebay41@gmail.com';
 
 export function assetPath(relativePath: string): string {
   const base = import.meta.env.BASE_URL || '/';

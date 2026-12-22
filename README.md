@@ -28,7 +28,7 @@ Aplikasi web administrasi pusat dan generator **Kartu Tanda Anggota (KTA)** resm
    - `createdAt`: timestamp
    - `createdBy`: UID pemilik
 
-> Akun pemilik utama (`limpodaeng554@gmail.com` terverifikasi via Google Sign-In) sudah terotorisasi otomatis melalui `firestore.rules`.
+> Hanya **satu akun Admin Pusat** yang diizinkan oleh `firestore.rules`: **`cepotlebay41@gmail.com`** dengan email **terverifikasi** (`email_verified == true`) **dan** dokumen `/admins/{UID}` aktif di Firestore. Pembuatan/pencabutan dokumen `/admins` dikunci hanya melalui Firebase Console (tidak dapat dilakukan dari browser).
 
 ### 2. Cloudinary Free (Unsigned Upload)
 1. Buat akun gratis di [Cloudinary](https://cloudinary.com).
